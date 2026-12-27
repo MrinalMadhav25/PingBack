@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phase 0A in progress. Proven on the real account with Unified Login: token, reading comments and chats, public reply, private reply. GitHub and Vercel are set up. **Open: an ordinary DM was rejected (U15).** Publish probes are not done yet. The repo holds an untouched Next.js 16.5.3 scaffold plus `scripts/probe/`.
+**Current status:** Phase 0A in progress. Proven on the real account with Unified Login: token, reading comments and chats, public reply, private reply, ordinary DM, and publishing an image. GitHub and Vercel are set up. Phase 0B in progress: the webhook route and the privacy and data deletion pages are written and tested locally, not deployed yet. Reel, story, and carousel probes are still to run. The repo holds an untouched Next.js 16.5.3 scaffold plus `scripts/probe/`.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -100,6 +100,8 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D31 | Instagram API with **Unified Login** on `graph.facebook.com`, permissions `instagram_*` | The Meta dashboard says Instagram Login "is not available for newer apps". Needs an unverified business portfolio, but no Facebook Page. Approved by the owner, 2026-12-27 | Instagram Login (unavailable), Facebook Login |
 | D32 | No token refresh call. A daily `token.check` confirms that the token still works, and the owner is warned if it does not | The dashboard shows the system-user token expiration as "Never", and `refresh_access_token` is only for Instagram Login tokens. If a future configuration expires, the owner generates and pastes a new token | Automatic 60-day refresh |
 | D33 | The app is called **PingBack**. Sugarloom Bakes is only the sample business. Supabase projects keep their `sugarloom-*` names | Owner decision, 2026-12-27 | |
+| D34 | The business account must be subscribed to the app's `messages` webhooks **before** a customer writes, even when polling is used. Connecting an account in Settings subscribes it and checks the result with `GET /{ig-id}/subscribed_apps`. The daily `token.check` checks it too and warns if it is missing | Found by testing: without it, replies are refused as outside the 24-hour window. Not stated in Meta's docs | Treating the subscription as optional |
+| D35 | Posts can have an optional **First comment**, posted right after publishing. It is tracked separately from the post, and it is not pinned | Owner request, 2026-12-27. Tested on a real post. Meta's comment API documents only hide, unhide, and delete, so pinning is done by hand in Instagram | Pinning through the API |
 
 ---
 
@@ -150,14 +152,14 @@ Source numbers refer to Appendix B.
 | U5 | Is the webhook `mid` equal to the Conversations API message `id`? | Compare one message | Use one DM channel only, never both | |
 | U6 | Does nested expansion `messages{id,created_time,from,to,message,attachments}` work? | `05-list-conversations.mjs` | One call per message, at most 20 | **Yes** for text. `attachments` not tested yet |
 | U7 | Which app secret signs webhooks? | Check a real signature | Stop and check Meta's docs | Docs say the Meta app's App Secret [S1]. Confirm in Phase 0B |
-| U8 | Is `message_echoes` delivered when replying from the Instagram app? | Reply from the phone | Find our messages by polling | |
+| U8 | Is `message_echoes` delivered when replying from the Instagram app? | Reply from the phone | Find our messages by polling | Open. `message_echoes` is not among the fields the dashboard switch subscribed, so check this in Phase 0B |
 | U9 | Are `pg_cron` and `pg_net` available on Supabase Free? The docs state no plan restriction | Enable both | cron-job.org or similar | |
 | U10 | What are the comment polling limits with nearly zero impressions? | Log `X-Business-Use-Case-Usage` | Increase the interval | Partly: header showed 1 percent after a few calls. Watch it under real polling |
 | U11 | Does the "Allow access to messages" setting need to be on? | Section 4, step 3 | Turn it on | Chats are readable with the current settings |
 | U12 | Exact Gemini free limits for our project | AI Studio rate limit page | Change `GEMINI_MODEL` | Free tier, `gemini-3.5-flash-lite`: 15 requests a minute, 250K tokens a minute, 500 requests a day. Read from the owner's default project; the separate PingBack project should match. Other Flash models: 20 a day |
 | U13 | Permission names | Read the dashboard label | Use the dashboard's name | Unified Login: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`, `instagram_content_publish`, all granted |
 | U14 | Is there any fee for Instagram API use? None was found in Meta's docs | Check that the app dashboard never asks for payment | Stop and ask the owner | |
-| U15 | Do private replies and DMs send with Unified Login? Meta's Unified pages list messaging as supported, but give no separate DM or Conversations page | `04-reply-comment.mjs`, `07-send-dm.mjs` | Stop and see R1 | Public and private replies: **yes** (2026-12-27). Ordinary DM: **failed**, error 10, subcode 2534022, "outside of allowed window", 22 minutes after the customer's DM and just after a private reply. Cause unknown. Retest after the customer replies |
+| U15 | Do private replies and DMs send with Unified Login? | `04-reply-comment.mjs`, `07-send-dm.mjs` | Stop and see R1 | **Yes** (2026-12-27). An ordinary DM failed three times with error 10, subcode 2534022, until the account was subscribed to webhooks. It then worked for a message received after subscribing. See D34 |
 
 ### Open questions
 U15 must pass before Phase 1. U1 to U3 decide how fast the live demo feels.
@@ -221,7 +223,7 @@ git push -u origin main
 - [x] Create `sugarloom-dev` with the same region and a different password.
 - [x] In each project, choose **Connect** and copy the **Transaction pooler** (port 6543) and **Session pooler** (port 5432) strings. Append `?pgbouncer=true` to the 6543 string.
 - [x] In each project open **Project Settings > API Keys**. Copy the project URL, the publishable key (`sb_publishable_...`), and the secret key (`sb_secret_...`). Do not use the legacy `anon` and `service_role` keys; they are being deprecated in early 2027.
-- [x] In each project open **Storage > New bucket**: name `media`, **Public** on, size limit 50 MB, types `image/jpeg, video/mp4, video/quicktime`.
+- [x] In each project open **Storage > New bucket**: name `Media`, **Public** on, size limit 50 MB, types `image/jpeg, video/mp4, video/quicktime`.
 - [x] In each project open **Authentication > Users > Add user**, enter your admin email and a strong password, and auto-confirm it.
 - [x] In each project open **Authentication > Sign In / Providers** and turn **Allow new users to sign up** off.
 
@@ -731,6 +733,11 @@ model ScheduledPost {
   publishAttemptAt  DateTime?
   igMediaId         String?          @unique
   permalink         String?
+  firstComment         String?
+  firstCommentStatus   DeliveryStatus @default(NOT_NEEDED)
+  firstCommentAttempts Int            @default(0)
+  firstCommentIgId     String?        @unique
+  firstCommentError    String?
   error             String?
   publishedAt       DateTime?
   createdAt         DateTime         @default(now())
@@ -826,9 +833,10 @@ Every route except the four public ones calls `requireAdmin()`. Every change als
 | `GET /api/instagram/media` | `?refresh=1` | Media items for the rule picker |
 | `POST /api/uploads` | `{ fileName, mimeType, sizeBytes, kind }` | `{ assetId, path, token }` for a signed upload |
 | `POST /api/uploads/:id/complete` | `{ width, height, durationSec? }` | Asset, after checking the stored object |
-| `GET, POST /api/posts` | `{ type, caption?, assetIds[], action: "draft"\|"schedule"\|"publish", scheduledAt? }` | Post |
+| `GET, POST /api/posts` | `{ type, caption?, firstComment?, assetIds[], action: "draft"\|"schedule"\|"publish", scheduledAt? }` | Post |
 | `GET, PATCH, DELETE /api/posts/:id` | Same fields; DRAFT and SCHEDULED only | Post |
 | `POST /api/posts/:id/publish`, `/cancel`, `/retry` | | Post, or 409 for a wrong state |
+| `POST /api/posts/:id/first-comment/retry` | | Post. Only when the post is PUBLISHED and `firstCommentStatus` is FAILED |
 | `GET, POST /api/faqs` | `{ question, answer, enabled, alwaysHandover, position }` | FAQ list, or the new FAQ with `warnings[]` |
 | `PATCH, DELETE /api/faqs/:id` | Partial FAQ | FAQ with `warnings[]`, or `{ deleted: true }` |
 | `GET /api/calendar` | `?month=YYYY-MM` (IST) | `{ days: [{ date, posts: [{ id, type, status, time, caption }] }] }` |
@@ -859,6 +867,7 @@ Base: `https://graph.facebook.com/${IG_API_VERSION}`. Send the token in the `Aut
 | Comments | `GET /{media-id}/comments?fields=id,text,timestamp,username,from,parent_id&limit=50` |
 | Public reply | `POST /{comment-id}/replies` with `{ "message" }` |
 | Existing replies | `GET /{comment-id}/replies?fields=id,text,username` |
+| Comment on own post | `POST /{media-id}/comments` with `{ "message" }` |
 | Private reply | `POST /{ig-id}/messages` with `{ "recipient": { "comment_id" }, "message": { "text" } }` |
 | DM | `POST /{ig-id}/messages` with `{ "recipient": { "id" }, "message": { "text" } }` |
 | Chats | `GET /{ig-id}/conversations?platform=instagram&fields=id,updated_time` |
@@ -1100,6 +1109,8 @@ SCHEDULED -> CANCELLED      PROCESSING -> FAILED -> (retry) PROCESSING
 7. **PUBLISH:** set `publishAttemptAt` and step CONFIRM in the database **before** calling `media_publish`. On success save `igMediaId`, then PUBLISHED.
 8. **CONFIRM** (after a crash or timeout): read the container status. PUBLISHED: find the media in `/{ig-id}/media` by caption and time, save it, and mark as published even if the ID is not found. FINISHED: publishing did not happen, so go back to PUBLISH. Otherwise wait.
 
+**First comment (optional):** for images, Reels, and carousels, not stories. When a post becomes PUBLISHED and has a first comment, the same transaction sets `firstCommentStatus` to PENDING and queues `post.first_comment` with key `post:<id>:first-comment`. The job sets SENDING before the call, then SENT with `firstCommentIgId`. A clear rejection is FAILED and can be retried alone; the post stays published. After a timeout the status is UNKNOWN: read the post's comments and look for the same text from our account before trying again. If the media ID is unknown, mark it FAILED with a reason. Limits set by the app: 2200 characters and 30 hashtags, counted together with the caption's hashtags. PingBack does not pin it. Our own comments never trigger the bot (IGNORED_OWN).
+
 Image containers are usually ready at once, so a run may continue through several steps within its time budget.
 
 **Retry:** after a failure, clear container IDs and start again, but run CONFIRM first if `publishAttemptAt` is set.
@@ -1118,6 +1129,7 @@ Image containers are usually ready at once, so a run may continue through severa
 - [ ] Two simultaneous ticks publish once.
 - [ ] A simulated timeout during `media_publish` does not publish twice.
 - [ ] Invalid files are rejected before upload with a clear reason.
+- [ ] A first comment appears once after publishing, also for a scheduled post. If it fails, the post stays published and only the comment is retried.
 
 ### Feature 6: Home, settings, and token check
 
@@ -1201,7 +1213,7 @@ Image containers are usually ready at once, so a run may continue through severa
 #### 7d. AI captions
 **Story:** As the owner, I want caption ideas that I can edit.
 
-**Behaviour:** in the composer, enter a short description, language, and tone, then choose **Suggest captions**. Gemini returns 3 options, each with up to 8 hashtags. Choosing one fills the caption box, asking first if it already has text. Nothing is ever published without the owner's action. Uses `LlmProvider` with a separate Zod schema and prompt. The price and discount guards from section 10 apply.
+**Behaviour:** in the composer, enter a short description, language, and tone, then choose **Suggest captions**. Gemini returns 3 options, each with up to 8 hashtags. Choosing one fills the caption box, asking first if it already has text. The owner can place the hashtags in the caption or in the First comment box. Nothing is ever published without the owner's action. Uses `LlmProvider` with a separate Zod schema and prompt. The price and discount guards from section 10 apply.
 
 **Data:** none stored except the chosen caption. **API calls:** Gemini. On a rate limit, show "Free limit reached, try again shortly" and do not queue it. Bot replies matter more, so allow one request at a time.
 
@@ -1391,7 +1403,7 @@ While a dashboard tab is visible, it calls `/api/jobs/kick` every 20 seconds. Th
 ## 12. Reliability
 
 ### Job runner
-Types: `event.process`, `comment.public_reply`, `comment.private_reply`, `conversation.reply`, `echo.check`, `contact.profile`, `message.reconcile`, `poll.comments`, `poll.dms`, `post.advance`, `token.check`, `alert.send`, `cleanup.daily`.
+Types: `event.process`, `comment.public_reply`, `comment.private_reply`, `conversation.reply`, `echo.check`, `contact.profile`, `message.reconcile`, `poll.comments`, `poll.dms`, `post.advance`, `post.first_comment`, `token.check`, `alert.send`, `cleanup.daily`.
 
 Claim query, one statement:
 ```sql
@@ -1463,6 +1475,7 @@ The conditions skip needless calls. They matter because Vercel Hobby includes on
 | Bot reply | Unique `Message.dedupeKey`, conversation lease |
 | Manual reply | `clientId` as key |
 | Publishing | Guarded status, saved container IDs, CONFIRM step |
+| First comment | Separate guarded status, unique job key, check for existing text after a timeout |
 | Jobs | Unique `Job.dedupeKey`, lock token |
 
 ### Intervals
@@ -1508,7 +1521,7 @@ Local values go in `.env.local`. Production values go in Vercel for **Production
 | `NEXT_PUBLIC_SUPABASE_URL` | Project URL, public |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...`, public |
 | `SUPABASE_SECRET_KEY` | `sb_secret_...`, server only, for Storage |
-| `SUPABASE_MEDIA_BUCKET` | `media` |
+| `SUPABASE_MEDIA_BUCKET` | `Media` in both projects. Bucket names are case-sensitive |
 | `ADMIN_EMAIL` | The only allowed dashboard user |
 | `INSTAGRAM_MODE` | `live` in production, `mock` locally |
 | `IG_API_VERSION` | `v27.0`, the version shown in Meta's docs when checked |
@@ -1595,7 +1608,7 @@ Remove-Item Env:PRISMA_ENV_FILE
 
 | ID | Risk | Likelihood | Fallback |
 |---|---|---|---|
-| R1 | Standard Access blocks sending, or hides comments or DMs of other accounts | Low to medium. Reading, public reply, and private reply work (2026-12-27); an ordinary DM does not yet (U15) | Finish the send probes before Phase 1. If sending fails, stop and decide with the owner. Accounts without a role on the app are not covered |
+| R1 | Standard Access blocks sending, or hides comments or DMs of other accounts | Low. Reading, public reply, private reply, and DM all work with a tester account (2026-12-27) | Keep the webhook subscription on (D34). Accounts without a role on the app are not covered |
 | R2 | No webhooks at all | High for comments, medium for DMs | Polling is built in. Demo with 30 second polling and the kick |
 | R3 | Rate limit is based on impressions, and a new account has almost none | Medium | One call per idle poll, 300 s when idle, watch usage headers, post and view content from the customer account |
 | R4 | Gemini free limits are too low or change | Medium | Change `GEMINI_MODEL`, group messages, backoff, mock provider for development |
@@ -1616,7 +1629,7 @@ The six added features are primary scope, so ask the owner before dropping one. 
 5. Activity log filters and lead detail page (edit in the inbox lead panel).
 6. Polling settings in the UI (change them in the database).
 7. Automatic `UNKNOWN` reconciliation (flag for a human instead).
-8. Draft posts (keep publish now and schedule).
+8. Draft posts (keep publish now and schedule), then First comment.
 9. Calendar view, then AI captions, then the two less important alerts (post failed, token). Keep PNG conversion and FAQ editing, which are small and useful in the demo.
 
 **Never cut:** comment to public reply and DM, LLM chat with saved leads, inbox with per-chat pause, complete pause, and manual reply, publishing of all four types with scheduling, CSV export, signature checks, login, and duplicate protection.
@@ -1634,15 +1647,15 @@ Tick tasks when done. A phase is finished only when its acceptance criteria are 
 - [ ] Owner: section 4, steps 1 to 10.
 - [ ] Write probe scripts as plain `.mjs` with `fetch` and no packages. They print status, body, and usage headers, never the token.
   - [x] `01-me.mjs`: account IDs and username
-  - [ ] `02-publish-image.mjs <jpeg-url>`: container, status, publish, permalink
+  - [x] `02-publish-image.mjs <ig-id> <jpeg-url> <caption>`: container, status, publish, permalink
   - [x] `03-list-comments.mjs <media-id>`: comments with `from` and `username`
   - [x] `04-reply-comment.mjs <ig-id> <comment-id> <public|private> <text>`
   - [x] `05-list-conversations.mjs`: chats, latest messages, and IDs
   - [ ] `06-subscribe.mjs`: `POST /{ig-id}/subscribed_apps?subscribed_fields=comments,messages,message_echoes,message_reactions`
-  - [ ] `07-send-dm.mjs <ig-id> <igsid> <text>` (written, not passing yet)
-  - [ ] `08-publish-other.mjs <reel|story|carousel> <urls...>`
+  - [x] `07-send-dm.mjs <ig-id> <igsid> <text>`
+  - [ ] `08-publish-other.mjs <ig-id> <reel|story|carousel> <urls...>` (written, runs in Phase 0B)
   - [x] `09-quota.mjs`
-- [ ] Customer account sends a DM and comments on the published post. Run the scripts.
+- [x] Customer account sends a DM and comments on the published post. Run the scripts.
 - [x] Deploy the current scaffold to Vercel.
 
 **Files:** `scripts/probe/*`, `plan.md`.
@@ -1657,8 +1670,8 @@ Tick tasks when done. A phase is finished only when its acceptance criteria are 
 **Goal:** choose webhook or polling for comments and DMs, using evidence.
 
 **Tasks**
-- [ ] 1. Create a minimal webhook route: GET handshake, POST signature check, log event type, IDs, and structure without message text.
-- [ ] 2. Create static `/privacy` and `/data-deletion` pages.
+- [x] 1. Create a minimal webhook route: GET handshake, POST signature check, log event type, IDs, and structure without message text.
+- [x] 2. Create static `/privacy` and `/data-deletion` pages.
 - [ ] 3. Owner deploys and completes section 4, step 11.
 - [ ] 4. Use the dashboard **Test** button for each field.
 - [ ] 5. In Development mode, send a real DM, a real comment, and a phone reply. Then try Live (section 4, step 12) and repeat.
@@ -1671,7 +1684,7 @@ Tick tasks when done. A phase is finished only when its acceptance criteria are 
 | DMs | | | | |
 | Echoes | | | | |
 
-**Files:** `src/app/api/webhooks/instagram/route.ts`, `src/lib/instagram/signature.ts`, `src/app/privacy/page.tsx`, `src/app/data-deletion/page.tsx`, `tests/fixtures/webhooks/*`.
+**Files:** `src/app/api/webhooks/instagram/route.ts`, `src/lib/instagram/signature.ts`, `src/app/privacy/page.tsx`, `src/app/data-deletion/page.tsx`, `src/lib/instagram/redact.ts`, `src/components/legal-page.tsx`, `tests/fixtures/webhooks/*`.
 
 **Acceptance:** handshake passes, a bad signature gets 401, every table cell is filled, and U1, U2, U3, U5, U7, and U8 have results.
 
@@ -1791,6 +1804,7 @@ Tick tasks when done. A phase is finished only when its acceptance criteria are 
 **Tasks**
 - [ ] PNG to JPEG conversion (Feature 7a), upload routes, browser checks, direct upload with progress.
 - [ ] Post routes and `post.advance` with every step.
+- [ ] First comment: field in the composer, `post.first_comment` job, status and Retry on the post.
 - [ ] Composer, IST picker, posts list, cancel, retry, and links.
 - [ ] Media cleanup, and the post failed alert.
 - [ ] Tests for state changes, two workers, timeout and CONFIRM, IST conversion.
