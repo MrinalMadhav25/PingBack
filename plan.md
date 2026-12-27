@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phase 0 is finished. Phase 1 is built and tested locally against the dev database (2026-12-27). It still needs the owner's production steps: run the migration, set the Vercel variables, push, run `supabase/cron.sql`, sign in, and connect the token.
+**Current status:** Phases 0 and 1 are live in production. Phase 2, comment automation, is built and tested locally with the mock client (2026-12-27). It still needs the owner to push it, turn on the starter rule, and test with real comments. Next is Phase 3.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -106,6 +106,9 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D37 | Small Phase 1 choices. Login is a server action, so no Supabase browser client is needed until uploads (Phase 7), which also adds the storage admin client. `InstagramClient` starts with the connection calls, and each phase adds its own. Workers claim only job types that have a handler, 3 at a time | Less unused code; an old deployment never fails a job it does not know | Building everything up front |
 | D38 | SQL compares dates with `now() at time zone 'utc'` | `DateTime` columns store UTC without a zone, so this is right whatever the session time zone is | Relying on the database default |
 | D39 | Vercel functions run in Tokyo (`hnd1`), next to `sugarloom-prod`, which is in Tokyo (`ap-northeast-1`) | The project was created there, and a region cannot be changed later. Keeping functions next to the database matters most. Approved by the owner, 2026-12-27 | Recreating the production project in Mumbai |
+| D40 | Phase 2 choices. The starter rule is a form template (`src/config/starter-rule.ts`) instead of seeded data. It uses whole-word matching with plurals. DM webhooks are only logged until Phase 3. Rules are edited on one page. The DM `Message` row is created once the DM is confirmed sent, and until then `CommentEvent.dmStatus` is the source of truth | No seeding against production, and the owner sees the texts before turning them on. "Contains rate" would also match "celebrate" | Seeding the rule, `/rules/new` and `/rules/[id]` pages |
+| D41 | The cron condition has no polling part. Comment checks run on the 5-minute tick, or every 60 seconds while the dashboard is open | Webhooks arrive in seconds, so polling is only a safety net. This saves Vercel CPU time and needs no new SQL in production | Waking the app every minute to poll |
+| D42 | Chats are found by comparing `participants`. The `user_id` filter of `/{ig-id}/conversations` is not used | Tested 2026-12-27: Instagram ignored the filter and returned another person's chat for an invented ID | Trusting the filter |
 
 ---
 
@@ -832,7 +835,7 @@ Every route except the four public ones calls `requireAdmin()`. Every change als
 | `GET /api/leads/export` | `?q=&status=` | `text/csv` attachment |
 | `GET, POST /api/rules` | Rule input below | Rule list, or the new rule |
 | `PATCH, DELETE /api/rules/:id` | Partial rule | Rule, or `{ deleted: true }` |
-| `GET /api/comments` | `?ruleId=&status=` | Activity items with rule name and both statuses |
+| `GET /api/comments` | `?ruleId=&filter=all\|matched\|problem\|ignored` | Activity items with rule name and both statuses |
 | `POST /api/comments/:id/retry` | `{ target: "public" \| "dm" }` | Comment. Only when that target is FAILED |
 | `GET /api/instagram/media` | `?refresh=1` | Media items for the rule picker |
 | `POST /api/uploads` | `{ fileName, mimeType, sizeBytes, kind }` | `{ assetId, path, token }` for a signed upload |
@@ -1449,9 +1452,7 @@ select cron.schedule('app-tick', '* * * * *', $$
   where extract(minute from now())::int % 5 = 0
      or exists (select 1 from "Job" where "status" = 'QUEUED' and "runAt" <= now())
      or exists (select 1 from "Job" where "status" = 'RUNNING' and "lockedAt" < now() - interval '3 minutes')
-     or exists (select 1 from "ScheduledPost" where "status" = 'SCHEDULED' and "scheduledAt" <= now())
-     or exists (select 1 from "InstagramAccount" where "status" = 'CONNECTED' and
-          (("commentPollEnabled" and "nextCommentPollAt" <= now()) or ("dmPollEnabled" and "nextDmPollAt" <= now())));
+     or exists (select 1 from "ScheduledPost" where "status" = 'SCHEDULED' and "scheduledAt" <= now());
 $$);
 ```
 The conditions skip needless calls. They matter because Vercel Hobby includes only 4 CPU hours a month: 43,200 ticks at 0.3 CPU seconds would use 3.6 hours. **Set both poll intervals to 300 seconds when not testing or demoing**, and check Vercel usage on Days 4 and 8.
@@ -1712,7 +1713,7 @@ Payload note: dashboard samples use `entry.id` "0" and put messages under `chang
 - [x] Add enqueue, claim, runner, stale lock recovery, tick, kick, and health routes.
 - [x] Add a basic Settings page: paste token, last tick.
 - [x] Add `cron.sql`, `.env.example`, `vercel.json`, npm scripts, and Vitest.
-- [ ] Owner: production variables, production migration, cron SQL.
+- [x] Owner: production variables, production migration, cron SQL.
 
 The dev database is in Sydney (`ap-southeast-2`). That is only slower for development. Production is in Tokyo (`ap-northeast-1`), so Vercel runs in `hnd1` (D39).
 
@@ -1728,13 +1729,14 @@ The dev database is in Sydney (`ap-southeast-2`). That is only slower for develo
 **Goal:** a real comment leads to a public reply and a DM.
 
 **Tasks**
-- [ ] Add normalizers and `ingestEvents()`, and connect the webhook to them.
-- [ ] Add matching, the comment handler, and the two reply jobs.
-- [ ] Add `sendMessage()` with the comment DM path and result handling.
-- [ ] Add media sync and comment polling.
-- [ ] Add rules API with a simple rules page, and a read-only activity log.
-- [ ] Seed one rule: keywords `price, cake, order, rate, कीमत`.
-- [ ] Add unit tests for matching, normalizing, and own comments, and integration tests for duplicates and partial retry.
+- [x] Add normalizers and `ingestEvents()`, and connect the webhook to them.
+- [x] Add matching, the comment handler, and the two reply jobs.
+- [x] Add the comment DM path and result handling in `send.ts`. Phase 3 adds `sendMessage()` for chats to the same file.
+- [x] Add media sync and comment polling.
+- [x] Add rules API with a simple rules page, and a read-only activity log.
+- [x] Offer one starter rule: keywords `price, prices, cake, cakes, order, rate, rates, कीमत` (D40).
+- [ ] Owner: push, turn on the starter rule, and comment from the customer account on a post and a Reel.
+- [x] Add unit tests for matching, normalizing, and own comments, and integration tests for duplicates and partial retry.
 
 **Files:** `src/lib/instagram/normalize.ts`, `src/lib/services/{ingest,comments,polling,send}.ts`, `src/lib/jobs/handlers.ts`, `src/app/api/{rules,comments,instagram}/*`, `src/app/dashboard/{rules,activity}/*`, `prisma/seed.ts`, `tests/*`.
 

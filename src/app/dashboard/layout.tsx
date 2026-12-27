@@ -8,6 +8,8 @@ export const metadata: Metadata = { title: "Dashboard | PingBack" };
 
 const links = [
   { href: "/dashboard", label: "Home" },
+  { href: "/dashboard/rules", label: "Rules" },
+  { href: "/dashboard/activity", label: "Activity" },
   { href: "/dashboard/settings", label: "Settings" },
 ];
 

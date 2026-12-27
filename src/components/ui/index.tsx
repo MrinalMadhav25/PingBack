@@ -1,11 +1,22 @@
 import type { ComponentProps, ReactNode } from "react";
 import { useId } from "react";
 
-export function Button({ className = "", type = "button", ...props }: ComponentProps<"button">) {
+const buttonStyles = {
+  primary: "bg-accent text-white hover:opacity-90",
+  secondary: "border border-line bg-surface hover:bg-background",
+  danger: "border border-danger text-danger hover:bg-background",
+};
+
+export function Button({
+  className = "",
+  type = "button",
+  look = "primary",
+  ...props
+}: ComponentProps<"button"> & { look?: keyof typeof buttonStyles }) {
   return (
     <button
       type={type}
-      className={`rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      className={`rounded-md px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${buttonStyles[look]} ${className}`}
       {...props}
     />
   );
@@ -36,6 +47,61 @@ export function Input({
           {error ?? hint}
         </p>
       )}
+    </div>
+  );
+}
+
+export function Textarea({
+  label,
+  hint,
+  error,
+  ...props
+}: ComponentProps<"textarea"> & { label: string; hint?: string; error?: string }) {
+  const id = useId();
+  const describedBy = error || hint ? `${id}-help` : undefined;
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        className="mt-1 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm"
+        {...props}
+      />
+      {describedBy && (
+        <p id={describedBy} className={`mt-1 text-sm ${error ? "text-danger" : "text-muted"}`}>
+          {error ?? hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function Select({
+  label,
+  options,
+  ...props
+}: ComponentProps<"select"> & { label: string; options: Record<string, string> }) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium">
+        {label}
+      </label>
+      <select
+        id={id}
+        className="mt-1 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm"
+        {...props}
+      >
+        {Object.entries(options).map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

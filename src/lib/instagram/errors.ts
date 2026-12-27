@@ -15,6 +15,8 @@ export class InstagramError extends Error {
     message: string,
     readonly code?: number,
     readonly subcode?: number,
+    /** Set on rate limits when Instagram says how long to wait. */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "InstagramError";
@@ -23,7 +25,11 @@ export class InstagramError extends Error {
 
 type GraphErrorBody = { error?: { message?: unknown; code?: unknown; error_subcode?: unknown } };
 
-export function toInstagramError(status: number, body: unknown): InstagramError {
+export function toInstagramError(
+  status: number,
+  body: unknown,
+  retryAfterSeconds?: number,
+): InstagramError {
   const error = (body as GraphErrorBody | null)?.error;
   const code = typeof error?.code === "number" ? error.code : undefined;
   const subcode = typeof error?.error_subcode === "number" ? error.error_subcode : undefined;
@@ -34,5 +40,5 @@ export function toInstagramError(status: number, body: unknown): InstagramError 
   if (code === 190) kind = "invalid_token";
   else if (status === 429 || (code !== undefined && RATE_LIMIT_CODES.has(code))) kind = "rate_limited";
   else if (status >= 500) kind = "unknown";
-  return new InstagramError(kind, message, code, subcode);
+  return new InstagramError(kind, message, code, subcode, retryAfterSeconds);
 }

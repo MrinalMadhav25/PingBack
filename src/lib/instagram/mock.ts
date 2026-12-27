@@ -1,10 +1,60 @@
 import { InstagramError } from "@/lib/instagram/errors";
-import { REQUIRED_PERMISSIONS, type InstagramClient } from "@/lib/instagram/types";
+import {
+  REQUIRED_PERMISSIONS,
+  type InstagramClient,
+  type InstagramComment,
+  type InstagramMediaItem,
+  type InstagramMessage,
+} from "@/lib/instagram/types";
 
-const subscriptions = new Map<string, string[]>();
+type SentReply = { target: "public" | "dm"; commentId: string; text: string };
+
+/** What the pretend Instagram holds. Tests read and change it. */
+type MockState = {
+  subscriptions: Map<string, string[]>;
+  media: InstagramMediaItem[];
+  comments: Map<string, InstagramComment[]>;
+  replies: Map<string, InstagramComment[]>;
+  messages: Map<string, InstagramMessage[]>;
+  sent: SentReply[];
+  /** Called before each reply. Throw an InstagramError here to test a failure. */
+  beforeReply: ((reply: SentReply) => void) | null;
+};
+
+const DAY_MS = 86_400_000;
+const sampleMedia = (id: string, mediaType: string, caption: string, daysAgo: number): InstagramMediaItem => ({
+  id,
+  mediaType,
+  caption,
+  permalink: null,
+  thumbnailUrl: null,
+  postedAt: new Date(Date.now() - daysAgo * DAY_MS),
+  commentsCount: 0,
+});
+
+const globalForMock = globalThis as unknown as { mockInstagram?: MockState };
+
+/** Kept on globalThis, so every route and hot reload sees the same state. */
+export const mockInstagram: MockState = (globalForMock.mockInstagram ??= {
+  subscriptions: new Map(),
+  media: [
+    sampleMedia("18000000000000001", "IMAGE", "Chocolate truffle cake (sample post)", 1),
+    sampleMedia("18000000000000002", "REEL", "A morning in our bakery (sample Reel)", 2),
+  ],
+  comments: new Map(),
+  replies: new Map(),
+  messages: new Map(),
+  sent: [],
+  beforeReply: null,
+});
+
+let counter = 0;
+const nextId = () => `${Date.now()}${String(counter++).padStart(4, "0")}`;
 
 /** Used locally, so development never touches the real account. The token "invalid" is refused. */
 export class MockInstagramClient implements InstagramClient {
+  readonly usage = { percent: 0 };
+
   constructor(private readonly token: string) {}
 
   async listAccounts() {
@@ -19,12 +69,55 @@ export class MockInstagramClient implements InstagramClient {
 
   async listSubscribedFields(accountId: string) {
     this.checkToken();
-    return subscriptions.get(accountId) ?? [];
+    return mockInstagram.subscriptions.get(accountId) ?? [];
   }
 
   async subscribe(accountId: string, fields: readonly string[]) {
     this.checkToken();
-    subscriptions.set(accountId, [...fields]);
+    mockInstagram.subscriptions.set(accountId, [...fields]);
+  }
+
+  async listMedia(_accountId: string, limit: number) {
+    this.checkToken();
+    return mockInstagram.media.slice(0, limit);
+  }
+
+  async getMedia(mediaId: string) {
+    this.checkToken();
+    const media = mockInstagram.media.find((item) => item.id === mediaId);
+    if (!media) throw new InstagramError("rejected", "This post does not exist.", 100);
+    return media;
+  }
+
+  async listComments(mediaId: string) {
+    this.checkToken();
+    return { comments: mockInstagram.comments.get(mediaId) ?? [], next: null };
+  }
+
+  async listReplies(commentId: string) {
+    this.checkToken();
+    return mockInstagram.replies.get(commentId) ?? [];
+  }
+
+  async replyToComment(commentId: string, text: string) {
+    this.send({ target: "public", commentId, text });
+    return nextId();
+  }
+
+  async sendPrivateReply(_accountId: string, commentId: string, text: string) {
+    this.send({ target: "dm", commentId, text });
+    return { recipientId: `16${commentId}`, messageId: nextId() };
+  }
+
+  async listRecentMessages(_accountId: string, userId: string) {
+    this.checkToken();
+    return mockInstagram.messages.get(userId) ?? null;
+  }
+
+  private send(reply: SentReply) {
+    this.checkToken();
+    mockInstagram.beforeReply?.(reply);
+    mockInstagram.sent.push(reply);
   }
 
   private checkToken() {

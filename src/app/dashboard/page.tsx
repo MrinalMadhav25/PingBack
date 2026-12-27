@@ -12,7 +12,15 @@ export default function DashboardPage() {
             <Link href="/dashboard/settings" className="underline">
               Settings
             </Link>
-            . Chats, leads, and posts will appear here as they are built.
+            . Then add a rule in{" "}
+            <Link href="/dashboard/rules" className="underline">
+              Rules
+            </Link>{" "}
+            to answer comments, and follow the results in{" "}
+            <Link href="/dashboard/activity" className="underline">
+              Activity
+            </Link>
+            .
           </p>
         </Card>
       </div>

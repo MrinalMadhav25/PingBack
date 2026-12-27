@@ -4,12 +4,10 @@ import { useState } from "react";
 import { ConnectForm } from "@/components/settings/connect-form";
 import { Card, Notice } from "@/components/ui";
 import { usePolling } from "@/components/use-polling";
-import { api } from "@/lib/client-api";
+import { api, type Json } from "@/lib/client-api";
 import type { Settings } from "@/lib/services/settings";
 import { formatIst } from "@/lib/time";
 
-// Dates arrive as text in JSON.
-type Json<T> = T extends Date ? string : T extends object ? { [K in keyof T]: Json<T[K]> } : T;
 type SettingsJson = Json<Settings>;
 
 const TICK_LATE_MS = 7 * 60_000;

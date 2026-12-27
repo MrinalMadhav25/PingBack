@@ -1,0 +1,135 @@
+import "server-only";
+import { COMMENT_POLL } from "@/config/limits";
+import type { InstagramAccount, InstagramMedia } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { InstagramError } from "@/lib/instagram/errors";
+import { normalizePolledComment, type NormalizedEvent } from "@/lib/instagram/normalize";
+import type { InstagramClient } from "@/lib/instagram/types";
+import { enqueue } from "@/lib/jobs/enqueue";
+import { clientFor, markTokenInvalid } from "@/lib/services/accounts";
+import { ingestEvents } from "@/lib/services/ingest";
+import { syncMedia } from "@/lib/services/media";
+import { pauseForRateLimit } from "@/lib/services/send";
+import { secondsFromNow } from "@/lib/time";
+
+const MINUTE_MS = 60_000;
+
+/** Queues a comment check for each account that is due and has an active rule. */
+export async function queueDuePolls(): Promise<void> {
+  const now = new Date();
+  const due = await db().instagramAccount.findMany({
+    where: {
+      status: "CONNECTED",
+      commentPollEnabled: true,
+      nextCommentPollAt: { lte: now },
+      OR: [{ rateLimitedUntil: null }, { rateLimitedUntil: { lte: now } }],
+      rules: { some: { enabled: true } },
+    },
+    select: { id: true, nextCommentPollAt: true, commentPollSeconds: true },
+  });
+  for (const account of due) {
+    await db().$transaction(async (tx) => {
+      // Only one tick can move the time forward, so a check is queued once.
+      const { count } = await tx.instagramAccount.updateMany({
+        where: { id: account.id, nextCommentPollAt: account.nextCommentPollAt },
+        data: { nextCommentPollAt: secondsFromNow(account.commentPollSeconds, now) },
+      });
+      if (count === 0) return;
+      await enqueue(
+        {
+          type: "poll.comments",
+          payload: { accountId: account.id },
+          dedupeKey: `poll.comments:${account.id}:${account.nextCommentPollAt.getTime()}`,
+          // The next check does the same work, so a failed one is not repeated.
+          maxAttempts: 1,
+        },
+        tx,
+      );
+    });
+  }
+}
+
+/** Finds comments that no webhook delivered. */
+export async function pollComments(accountId: string): Promise<void> {
+  const account = await db().instagramAccount.findUnique({ where: { id: accountId } });
+  if (!account || account.status !== "CONNECTED") return;
+  if (account.rateLimitedUntil && account.rateLimitedUntil > new Date()) return;
+  const rules = await db().automationRule.findMany({
+    where: { accountId, enabled: true, activatedAt: { not: null } },
+    select: { allMedia: true, activatedAt: true, targets: { select: { mediaId: true } } },
+  });
+  if (rules.length === 0) return;
+
+  const client = clientFor(account);
+  try {
+    const media = await syncMedia(account, client);
+    const covered = media.filter((post) =>
+      rules.some((rule) => rule.allMedia || rule.targets.some((target) => target.mediaId === post.id)),
+    );
+    const oldestActivation = new Date(Math.min(...rules.map((rule) => rule.activatedAt!.getTime())));
+    for (const post of pickPosts(covered, new Date())) {
+      await pollPost(client, account, post, oldestActivation);
+    }
+    if (client.usage.percent >= COMMENT_POLL.highUsagePercent) {
+      console.warn("poll: Instagram usage is high, slowing down", client.usage.percent);
+      await db().instagramAccount.update({
+        where: { id: accountId },
+        data: { nextCommentPollAt: secondsFromNow(account.commentPollSeconds * 2) },
+      });
+    }
+  } catch (error) {
+    if (!(error instanceof InstagramError)) throw error;
+    if (error.kind === "rate_limited") await pauseForRateLimit(accountId, error);
+    else if (error.kind === "invalid_token") await markTokenInvalid(accountId);
+    else if (error.kind === "unknown") console.warn("poll: no clear answer from Instagram");
+    else throw error;
+  }
+}
+
+type PolledPost = Pick<InstagramMedia, "postedAt" | "commentsCount" | "lastPolledCount" | "lastFullSweepAt">;
+
+/** Posts whose comment count changed, or that were not checked for a while. */
+export function pickPosts<Post extends PolledPost>(posts: Post[], now: Date): Post[] {
+  const oldest = now.getTime() - COMMENT_POLL.maxPostAgeDays * 24 * 60 * MINUTE_MS;
+  const sweepBefore = now.getTime() - COMMENT_POLL.fullSweepMinutes * MINUTE_MS;
+  return posts
+    .filter((post) => post.postedAt.getTime() >= oldest)
+    .sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime())
+    .slice(0, COMMENT_POLL.maxPosts)
+    .filter(
+      (post) =>
+        post.commentsCount !== post.lastPolledCount ||
+        !post.lastFullSweepAt ||
+        post.lastFullSweepAt.getTime() < sweepBefore,
+    );
+}
+
+async function pollPost(
+  client: InstagramClient,
+  account: InstagramAccount,
+  post: InstagramMedia,
+  oldestActivation: Date,
+): Promise<void> {
+  const events: NormalizedEvent[] = [];
+  try {
+    let after: string | undefined;
+    for (let page = 0; page < COMMENT_POLL.maxPagesPerPost; page++) {
+      const { comments, next } = await client.listComments(post.igMediaId, after);
+      // Older comments can never match, so they are not saved.
+      const recent = comments.filter((comment) => comment.at >= oldestActivation);
+      events.push(...recent.map((comment) => normalizePolledComment(comment, account.igUserId, post.igMediaId)));
+      if (!next || recent.length < comments.length) break;
+      after = next;
+    }
+  } catch (error) {
+    // One post that cannot be read, such as a deleted one, must not stop the others.
+    if (!(error instanceof InstagramError) || error.kind !== "rejected") throw error;
+    console.warn("poll: comments not available for a post", error.code);
+    return;
+  }
+  await ingestEvents(events, "POLLING");
+  await db().instagramMedia.update({
+    where: { id: post.id },
+    data: { lastPolledCount: post.commentsCount, lastFullSweepAt: new Date() },
+  });
+}

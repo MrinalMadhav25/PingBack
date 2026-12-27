@@ -1,6 +1,7 @@
 import "server-only";
 import { ApiError } from "@/lib/api-error";
-import { encryptSecret } from "@/lib/crypto";
+import type { InstagramAccount } from "@/generated/prisma/client";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import { createInstagramClient } from "@/lib/instagram/client";
 import { InstagramError } from "@/lib/instagram/errors";
@@ -9,6 +10,29 @@ import {
   REQUIRED_WEBHOOK_FIELDS,
   type InstagramClient,
 } from "@/lib/instagram/types";
+
+/** PingBack supports one account, so every page works with this one. */
+export async function requireAccount(): Promise<InstagramAccount> {
+  const account = await db().instagramAccount.findFirst();
+  if (!account) throw new ApiError("CONFLICT", "Connect your Instagram account in Settings first.");
+  return account;
+}
+
+export function clientFor(account: Pick<InstagramAccount, "tokenEncrypted">): InstagramClient {
+  return createInstagramClient(decryptSecret(account.tokenEncrypted));
+}
+
+/** Stops sending and polling until the owner pastes a new token. */
+export async function markTokenInvalid(accountId: string): Promise<void> {
+  await db().instagramAccount.update({
+    where: { id: accountId },
+    data: {
+      status: "TOKEN_INVALID",
+      tokenCheckedAt: new Date(),
+      tokenCheckError: "Instagram no longer accepts the access token. Generate a new one and paste it below.",
+    },
+  });
+}
 
 export type ConnectedAccount = { igUserId: string; username: string; tokenExpiresAt: Date | null };
 

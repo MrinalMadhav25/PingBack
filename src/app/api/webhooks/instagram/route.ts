@@ -1,8 +1,12 @@
+import { after } from "next/server";
+import { normalizeWebhook } from "@/lib/instagram/normalize";
 import { redactPayload } from "@/lib/instagram/redact";
 import { isValidSignature, isValidVerifyToken } from "@/lib/instagram/signature";
+import { runJobs } from "@/lib/jobs/runner";
+import { ingestEvents } from "@/lib/services/ingest";
 
-// Phase 0B: proves which events Meta delivers. It only logs their structure.
-// Phase 2 saves each event and queues the work.
+// Comments are saved and answered. Phase 3 adds messages, which are only logged until then.
+export const maxDuration = 60;
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -42,5 +46,18 @@ export async function POST(request: Request) {
   }
 
   console.log("webhook: received", JSON.stringify(redactPayload(payload)));
+  try {
+    const added = await ingestEvents(normalizeWebhook(payload), "WEBHOOK");
+    // Meta wants a fast answer, so the work runs after it. The tick picks up anything left over.
+    if (added > 0) after(() => runJobs().then(() => {}, logRunError));
+  } catch (error) {
+    // Not saved. An error status makes Meta deliver the event again.
+    console.error("webhook: not saved", error instanceof Error ? error.message : "unknown");
+    return new Response("Not saved", { status: 500 });
+  }
   return new Response("EVENT_RECEIVED");
+}
+
+function logRunError(error: unknown) {
+  console.error("webhook: jobs failed", error instanceof Error ? error.message : "unknown");
 }

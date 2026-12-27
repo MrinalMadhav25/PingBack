@@ -1,3 +1,6 @@
+/** A server type as the browser receives it: dates arrive as text in JSON. */
+export type Json<T> = T extends Date ? string : T extends object ? { [K in keyof T]: Json<T[K]> } : T;
+
 /** Browser helper for our own API. Throws ClientApiError with a message that can be shown. */
 export class ClientApiError extends Error {
   constructor(

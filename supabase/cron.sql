@@ -27,7 +27,7 @@ select cron.schedule('app-tick', '* * * * *', $$
      or exists (select 1 from public."ScheduledPost"
           where "status" = 'SCHEDULED' and "scheduledAt" <= now() at time zone 'utc');
 $$);
--- Phase 2 adds the polling condition here, together with the pollers.
+-- Comment checks need no condition here: they run every 5 minutes, or sooner while the dashboard is open (D41).
 
 -- Checks:
 -- select * from cron.job_run_details order by start_time desc limit 5;
