@@ -1,0 +1,459 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountStatus {
+  CONNECTED
+  TOKEN_INVALID
+  DISCONNECTED
+}
+
+enum EventSource {
+  WEBHOOK
+  POLLING
+}
+
+enum EventKind {
+  COMMENT
+  MESSAGE
+  ECHO
+  REACTION
+}
+
+enum MatchType {
+  CONTAINS
+  EXACT_WORD
+  ANY
+}
+
+enum CommentOutcome {
+  PENDING
+  MATCHED
+  NO_MATCH
+  IGNORED_OWN
+  IGNORED_REPLY
+  IGNORED_OLD
+  SKIPPED_BOT_OFF
+}
+
+enum DeliveryStatus {
+  NOT_NEEDED
+  PENDING
+  SENDING
+  SENT
+  UNKNOWN
+  FAILED
+  SKIPPED
+}
+
+enum Sender {
+  CUSTOMER
+  BOT
+  HUMAN
+}
+
+enum MessageKind {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  SHARE
+  UNSUPPORTED
+}
+
+enum MessagePurpose {
+  CHAT
+  COMMENT_DM
+  HANDOVER
+  FALLBACK
+  MANUAL
+}
+
+enum PauseReason {
+  MANUAL
+  HUMAN_REPLY
+  ASKED_HUMAN
+  COMPLAINT
+  REFUND
+  ALLERGY
+  BOT_UNSURE
+  BOT_ERROR
+}
+
+enum LeadStatus {
+  NEW
+  ENGAGED
+  QUALIFIED
+  HANDED_OVER
+  WON
+  LOST
+}
+
+enum LeadSource {
+  COMMENT
+  DM
+}
+
+enum PostType {
+  IMAGE
+  REEL
+  STORY
+  CAROUSEL
+}
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PROCESSING
+  PUBLISHED
+  FAILED
+  CANCELLED
+}
+
+enum PublishStep {
+  NONE
+  CREATE_CHILDREN
+  WAIT_CHILDREN
+  CREATE_PARENT
+  WAIT_PARENT
+  PUBLISH
+  CONFIRM
+  DONE
+}
+
+enum MediaKind {
+  IMAGE
+  VIDEO
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+model InstagramAccount {
+  id                 String           @id @default(cuid())
+  igUserId           String           @unique // Instagram account ID, equals webhook entry.id
+  username           String
+  status             AccountStatus    @default(CONNECTED)
+  tokenEncrypted     String
+  tokenIssuedAt      DateTime
+  tokenExpiresAt     DateTime? // null = does not expire
+  tokenCheckedAt     DateTime?
+  tokenCheckError    String?
+  botEnabled         Boolean          @default(true) // false = complete pause
+  botDisabledAt      DateTime?
+  alertsEnabled      Boolean          @default(true) // email alerts
+  connectedAt        DateTime         @default(now()) // ignore anything older
+  commentPollEnabled Boolean          @default(true)
+  commentPollSeconds Int              @default(60)
+  nextCommentPollAt  DateTime         @default(now())
+  dmPollEnabled      Boolean          @default(true)
+  dmPollSeconds      Int              @default(60)
+  nextDmPollAt       DateTime         @default(now())
+  dmPollCursorAt     DateTime? // newest conversation updated_time processed
+  rateLimitedUntil   DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  media              InstagramMedia[]
+  rules              AutomationRule[]
+  comments           CommentEvent[]
+  contacts           Contact[]
+  posts              ScheduledPost[]
+}
+
+model SystemState {
+  id         Int       @id @default(1)
+  lastTickAt DateTime?
+  lastTickMs Int?
+  lastError  String?
+}
+
+model InstagramMedia {
+  id              String           @id @default(cuid())
+  accountId       String
+  account         InstagramAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  igMediaId       String           @unique
+  mediaType       String
+  caption         String?
+  permalink       String?
+  thumbnailUrl    String?
+  postedAt        DateTime
+  commentsCount   Int              @default(0)
+  lastPolledCount Int?
+  lastFullSweepAt DateTime?
+  ruleTargets     RuleMedia[]
+  comments        CommentEvent[]
+
+  @@index([accountId, postedAt])
+}
+
+model AutomationRule {
+  id            String           @id @default(cuid())
+  accountId     String
+  account       InstagramAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  name          String
+  enabled       Boolean          @default(false)
+  activatedAt   DateTime? // set each time it is switched on
+  allMedia      Boolean          @default(true)
+  matchType     MatchType        @default(CONTAINS)
+  keywords      String[]
+  publicReplies String[] // 1 to 5 variants
+  dmText        String
+  priority      Int              @default(100) // lower runs first
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  targets       RuleMedia[]
+  comments      CommentEvent[]
+
+  @@index([accountId, enabled, priority])
+}
+
+model RuleMedia {
+  ruleId  String
+  mediaId String
+  rule    AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  media   InstagramMedia @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, mediaId])
+  @@index([mediaId])
+}
+
+model InboundEvent {
+  id          String      @id @default(cuid())
+  dedupeKey   String      @unique // comment:<id>, message:<key>, reaction:<key>:<sender>:<time>. <key> = messageKey(id), D36
+  kind        EventKind
+  source      EventSource
+  payload     Json // normalized event
+  processedAt DateTime?
+  error       String?
+  receivedAt  DateTime    @default(now())
+
+  @@index([receivedAt])
+}
+
+model CommentEvent {
+  id                String           @id @default(cuid())
+  accountId         String
+  account           InstagramAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  igCommentId       String           @unique
+  mediaId           String?
+  media             InstagramMedia?  @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  contactId         String?
+  contact           Contact?         @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  username          String?
+  text              String
+  commentedAt       DateTime
+  source            EventSource
+  outcome           CommentOutcome   @default(PENDING)
+  ruleId            String?
+  rule              AutomationRule?  @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  matchedKeyword    String?
+  publicReplyText   String?
+  publicReplyStatus DeliveryStatus   @default(NOT_NEEDED)
+  publicReplyIgId   String?
+  publicReplyError  String?
+  dmStatus          DeliveryStatus   @default(NOT_NEEDED)
+  dmError           String?
+  dmMessageId       String?          @unique
+  dmMessage         Message?         @relation(fields: [dmMessageId], references: [id], onDelete: SetNull)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([accountId, commentedAt])
+  @@index([ruleId])
+}
+
+model Contact {
+  id             String           @id @default(cuid())
+  accountId      String
+  account        InstagramAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  igsid          String // Instagram-scoped user ID
+  username       String?
+  displayName    String?
+  firstContactAt DateTime         @default(now())
+  lastContactAt  DateTime         @default(now())
+  conversation   Conversation?
+  lead           Lead?
+  comments       CommentEvent[]
+
+  @@unique([accountId, igsid])
+}
+
+model Conversation {
+  id                 String       @id @default(cuid())
+  contactId          String       @unique
+  contact            Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  igConversationId   String?      @unique
+  botPaused          Boolean      @default(false)
+  pauseReason        PauseReason?
+  pausedAt           DateTime?
+  needsAttention     Boolean      @default(false)
+  unsureCount        Int          @default(0)
+  unreadCount        Int          @default(0)
+  lastInboundAt      DateTime? // drives the 24-hour window
+  lastMessageAt      DateTime?
+  lastMessagePreview String?
+  handledThroughAt   DateTime? // inbound up to here is answered or skipped
+  replyLockToken     String?
+  replyLockUntil     DateTime?
+  createdAt          DateTime     @default(now())
+  messages           Message[]
+
+  @@index([lastMessageAt])
+  @@index([botPaused, needsAttention])
+}
+
+model Message {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  igMessageId    String?        @unique // messageKey(id), D36. Never the raw ID
+  dedupeKey      String?        @unique // outbound: reply:<conv>:<last inbound id>, comment:<id>, manual:<uuid>
+  sender         Sender
+  kind           MessageKind    @default(TEXT)
+  purpose        MessagePurpose @default(CHAT)
+  text           String?
+  attachmentUrl  String?
+  reaction       String?
+  deletedAt      DateTime?
+  status         DeliveryStatus @default(SENT)
+  error          String?
+  llmMeta        Json? // model, intent, needsHuman, reason, latency
+  sentAt         DateTime // Instagram time for inbound, creation time for outbound
+  createdAt      DateTime       @default(now())
+  commentEvent   CommentEvent?
+
+  @@index([conversationId, sentAt])
+  @@index([status])
+}
+
+model Lead {
+  id                   String     @id @default(cuid())
+  contactId            String     @unique
+  contact              Contact    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  status               LeadStatus @default(NEW)
+  qualifiedAt          DateTime? // kept even after status moves on
+  name                 String?
+  phone                String? // E.164, for example +919876543210
+  email                String?
+  area                 String?
+  productInterest      String?
+  occasion             String?
+  quantity             String?
+  dateNeeded           DateTime?  @db.Date
+  dateNeededText       String? // customer's own words
+  budget               String?
+  fulfilment           String? // delivery or pickup
+  preferredContactTime String?
+  notes                String?
+  customFields         Json       @default("{}")
+  lockedFields         String[]   @default([]) // edited by a human, bot must not change
+  source               LeadSource
+  sourceMediaId        String? // Instagram media ID
+  triggerKeyword       String?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+
+  @@index([status, updatedAt])
+  @@index([phone])
+}
+
+model MediaAsset {
+  id          String     @id @default(cuid())
+  storagePath String     @unique
+  publicUrl   String
+  kind        MediaKind
+  mimeType    String
+  sizeBytes   Int
+  width       Int?
+  height      Int?
+  durationSec Float?
+  uploadedAt  DateTime? // set after the object is confirmed
+  deletedAt   DateTime?
+  createdAt   DateTime   @default(now())
+  items       PostItem[]
+}
+
+model ScheduledPost {
+  id                   String           @id @default(cuid())
+  accountId            String
+  account              InstagramAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type                 PostType
+  caption              String?
+  status               PostStatus       @default(DRAFT)
+  scheduledAt          DateTime? // UTC
+  step                 PublishStep      @default(NONE)
+  containerId          String?
+  containerAt          DateTime?
+  checkCount           Int              @default(0)
+  publishAttemptAt     DateTime?
+  igMediaId            String?          @unique
+  permalink            String?
+  firstComment         String?
+  firstCommentStatus   DeliveryStatus   @default(NOT_NEEDED)
+  firstCommentAttempts Int              @default(0)
+  firstCommentIgId     String?          @unique
+  firstCommentError    String?
+  error                String?
+  publishedAt          DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  items                PostItem[]
+
+  @@index([status, scheduledAt])
+}
+
+model PostItem {
+  id               String        @id @default(cuid())
+  postId           String
+  post             ScheduledPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  assetId          String
+  asset            MediaAsset    @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  position         Int
+  childContainerId String?
+
+  @@unique([postId, position])
+}
+
+model BusinessFaq {
+  id             String   @id @default(cuid())
+  seedKey        String?  @unique // set for seeded FAQs, so seeding never overwrites edits
+  question       String
+  answer         String
+  enabled        Boolean  @default(true)
+  alwaysHandover Boolean  @default(false) // true for the allergy FAQ
+  position       Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([enabled, position])
+}
+
+model Job {
+  id          String    @id @default(cuid())
+  type        String
+  payload     Json
+  status      JobStatus @default(QUEUED)
+  priority    Int       @default(100)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  runAt       DateTime  @default(now())
+  lockedAt    DateTime?
+  lockToken   String?
+  dedupeKey   String?   @unique
+  lastError   String?
+  finishedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, runAt, priority])
+}

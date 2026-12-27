@@ -1,0 +1,6 @@
+// These tests write to the database, so they refuse to run anywhere but the dev project.
+const DEV_PROJECT = "vhfhywgyfygabwxidkzw";
+
+if (!process.env.DATABASE_URL?.includes(DEV_PROJECT) || process.env.INSTAGRAM_MODE !== "mock") {
+  throw new Error("Database tests run only against the dev database, with INSTAGRAM_MODE=mock.");
+}

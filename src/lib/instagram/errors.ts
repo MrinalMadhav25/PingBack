@@ -1,0 +1,38 @@
+/**
+ * What the caller should do next:
+ * - rejected: Instagram said no. Do not retry.
+ * - rate_limited: wait, then retry.
+ * - invalid_token: stop all calls until the owner pastes a new token.
+ * - unknown: no clear answer. A message may have been sent, so never resend blindly.
+ */
+export type InstagramErrorKind = "rejected" | "rate_limited" | "invalid_token" | "unknown";
+
+const RATE_LIMIT_CODES = new Set([4, 17, 613, 80002]);
+
+export class InstagramError extends Error {
+  constructor(
+    readonly kind: InstagramErrorKind,
+    message: string,
+    readonly code?: number,
+    readonly subcode?: number,
+  ) {
+    super(message);
+    this.name = "InstagramError";
+  }
+}
+
+type GraphErrorBody = { error?: { message?: unknown; code?: unknown; error_subcode?: unknown } };
+
+export function toInstagramError(status: number, body: unknown): InstagramError {
+  const error = (body as GraphErrorBody | null)?.error;
+  const code = typeof error?.code === "number" ? error.code : undefined;
+  const subcode = typeof error?.error_subcode === "number" ? error.error_subcode : undefined;
+  const message =
+    typeof error?.message === "string" ? error.message : `Instagram answered with status ${status}`;
+
+  let kind: InstagramErrorKind = "rejected";
+  if (code === 190) kind = "invalid_token";
+  else if (status === 429 || (code !== undefined && RATE_LIMIT_CODES.has(code))) kind = "rate_limited";
+  else if (status >= 500) kind = "unknown";
+  return new InstagramError(kind, message, code, subcode);
+}

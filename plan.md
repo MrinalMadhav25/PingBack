@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phase 0 is finished (2026-12-27). Proven on the real account: token, comments, chats, public and private replies, DMs, own comments, webhooks for comments, DMs, and echoes, and publishing an image, story, carousel, and Reel. Next: Phase 1, waiting for the owner to approve it.
+**Current status:** Phase 0 is finished. Phase 1 is built and tested locally against the dev database (2026-12-27). It still needs the owner's production steps: run the migration, set the Vercel variables, push, run `supabase/cron.sql`, sign in, and connect the token.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -85,7 +85,7 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D16 | Replies quote only listed prices. The bot never calculates an order total | Lets code verify every price | Free arithmetic by the LLM |
 | D17 | Invalid LLM output twice: send fallback, pause the chat, flag it | Avoids repeated bad replies | Keep the bot running |
 | D18 | Resuming a chat does not answer old messages. The bot waits for the next one | Avoids surprise late replies | Catch-up replies |
-| D19 | Vercel functions run in Mumbai (`bom1`), next to a Mumbai Supabase project | Default is Washington, which adds latency to every query | Default region |
+| D19 | **Superseded by D39.** Vercel functions run in Mumbai (`bom1`), next to a Mumbai Supabase project | Default is Washington, which adds latency to every query | Default region |
 | D20 | Dashboard pages are static shells with client components that call API routes | Works cleanly with `cacheComponents: true` and with polling | Session reads in layouts |
 | D21 | `pg_cron` SQL lives in `supabase/cron.sql`, not in Prisma migrations | `pg_cron` does not work in Prisma's shadow database | Migration file |
 | D22 | No UI library. Tailwind only | Fewer dependencies | shadcn/ui and similar |
@@ -103,6 +103,9 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D34 | The business account must be subscribed to the app's `messages` webhooks **before** a customer writes, even when polling is used. Connecting an account in Settings subscribes it and checks the result with `GET /{ig-id}/subscribed_apps`. The daily `token.check` checks it too and warns if it is missing | Found by testing: without it, replies are refused as outside the 24-hour window. Not stated in Meta's docs | Treating the subscription as optional |
 | D35 | Posts can have an optional **First comment**, posted right after publishing. It is tracked separately from the post, and it is not pinned | Owner request, 2026-12-27. Tested on a real post. Meta's comment API documents only hide, unhide, and delete, so pinning is done by hand in Instagram | Pinning through the API |
 | D36 | Message IDs are normalised by `messageKey()` before they are stored or compared. Replace `ZA` with `Z`, drop the trailing `ZD` pairs, base64-decode, and take the number after the last `:`. `igMessageId` holds that number. If decoding fails, keep the raw ID and also treat a message as a duplicate when chat, sender, text, and time (within 2 seconds) all match | Webhook `mid` decodes to `ig_dm_item:...:<number>` and the API ID to `new_ig_dm_item:...:<same number>`. Without this, polling would save each webhook message twice and the bot could answer twice. The format is undocumented, so the fallback is required | Comparing raw IDs; using one channel only |
+| D37 | Small Phase 1 choices. Login is a server action, so no Supabase browser client is needed until uploads (Phase 7), which also adds the storage admin client. `InstagramClient` starts with the connection calls, and each phase adds its own. Workers claim only job types that have a handler, 3 at a time | Less unused code; an old deployment never fails a job it does not know | Building everything up front |
+| D38 | SQL compares dates with `now() at time zone 'utc'` | `DateTime` columns store UTC without a zone, so this is right whatever the session time zone is | Relying on the database default |
+| D39 | Vercel functions run in Tokyo (`hnd1`), next to `sugarloom-prod`, which is in Tokyo (`ap-northeast-1`) | The project was created there, and a region cannot be changed later. Keeping functions next to the database matters most. Approved by the owner, 2026-12-27 | Recreating the production project in Mumbai |
 
 ---
 
@@ -154,7 +157,7 @@ Source numbers refer to Appendix B.
 | U6 | Does nested expansion `messages{id,created_time,from,to,message,attachments}` work? | `05-list-conversations.mjs` | One call per message, at most 20 | **Yes** for text. `attachments` not tested yet |
 | U7 | Which app secret signs webhooks? | Check a real signature | Stop and check Meta's docs | **The Meta app secret** (`META_APP_SECRET`). Real events passed the signature check, 2026-12-27 |
 | U8 | Are echoes delivered when replying from the Instagram app? | Reply from the phone | Find our messages by polling | **Yes** (2026-12-27), with `is_echo: true`, through the `messages` field. No separate `message_echoes` field is needed |
-| U9 | Are `pg_cron` and `pg_net` available on Supabase Free? The docs state no plan restriction | Enable both | cron-job.org or similar | |
+| U9 | Are `pg_cron` and `pg_net` available on Supabase Free? The docs state no plan restriction | Enable both | cron-job.org or similar | Both are listed as available on the dev project. Confirm by running `cron.sql` in production |
 | U10 | What are the comment polling limits with nearly zero impressions? | Log `X-Business-Use-Case-Usage` | Increase the interval | Partly: header showed 1 percent after a few calls. Watch it under real polling |
 | U11 | Does the "Allow access to messages" setting need to be on? | Section 4, step 3 | Turn it on | Chats are readable with the current settings |
 | U12 | Exact Gemini free limits for our project | AI Studio rate limit page | Change `GEMINI_MODEL` | Free tier, `gemini-3.5-flash-lite`: 15 requests a minute, 250K tokens a minute, 500 requests a day. Read from the owner's default project; the separate PingBack project should match. Other Flash models: 20 a day |
@@ -220,8 +223,8 @@ git push -u origin main
 
 ### Step 8. Supabase
 - [x] Sign in at https://supabase.com with GitHub. Create an organisation on the **Free** plan.
-- [x] Create `sugarloom-prod` in **South Asia (Mumbai)**. Generate and save the database password.
-- [x] Create `sugarloom-dev` with the same region and a different password.
+- [x] Create `sugarloom-prod`. It is in Tokyo (`ap-northeast-1`), which must match the Vercel region (D39). Generate and save the database password.
+- [x] Create `sugarloom-dev` with a different password. It is in Sydney (`ap-southeast-2`).
 - [x] In each project, choose **Connect** and copy the **Transaction pooler** (port 6543) and **Session pooler** (port 5432) strings. Append `?pgbouncer=true` to the 6543 string.
 - [x] In each project open **Project Settings > API Keys**. Copy the project URL, the publishable key (`sb_publishable_...`), and the secret key (`sb_secret_...`). Do not use the legacy `anon` and `service_role` keys; they are being deprecated in early 2027.
 - [x] In each project open **Storage > New bucket**: name `Media`, **Public** on, size limit 50 MB, types `image/jpeg, video/mp4, video/quicktime`.
@@ -311,7 +314,7 @@ Principles:
 ## 6. Folder structure
 
 ```
-plan.md  README.md  .env.example  vercel.json  prisma.config.ts  vitest.config.ts
+plan.md  README.md  .env.example  vercel.json  prisma.config.ts  vitest.config.mts
 prisma/
   schema.prisma  migrations/  seed.ts
 supabase/
@@ -350,13 +353,13 @@ src/
   generated/prisma/           generated client, git-ignored
 ```
 
-Rules: route files only authenticate, validate, call a service, and return. Files that use secrets start with `import "server-only"`. Because `server-only` fails outside Next.js, alias it to an empty module in `vitest.config.ts`, and do not import such files from `tsx` scripts.
+Rules: route files only authenticate, validate, call a service, and return. Files that use secrets start with `import "server-only"`. Because `server-only` fails outside Next.js, alias it to an empty module in `vitest.config.mts`, and do not import such files from `tsx` scripts.
 
 ---
 
 ## 7. Database schema
 
-Prisma 7. Write this to `prisma/schema.prisma` in Phase 1. It has not been compiled yet, so run `npx prisma validate` first.
+Prisma 7. Write this to `prisma/schema.prisma` in Phase 1. Validated and applied to the dev database on 2026-12-27. `prisma/schema.prisma` is now the source of truth.
 
 ```prisma
 generator client {
@@ -1418,7 +1421,7 @@ WHERE "id" IN (
 ```
 Prisma stores `DateTime` as `timestamp(3)` in UTC. Supabase databases use UTC by default, so `now()` matches. Confirm with `SHOW timezone` in Phase 1.
 
-- `runJobs({ budgetMs: 45000 })`: claim up to 5, run up to 3 at a time, and stop claiming when under 25 seconds remain.
+- `runJobs({ budgetMs: 45000 })`: claim 3, run them together, and stop claiming when under 25 seconds remain.
 - Finish and fail updates require the matching `lockToken`.
 - **Stale locks:** RUNNING for over 3 minutes goes back to QUEUED, or FAILED if attempts are used up. This is safe because `maxDuration` is 60 seconds.
 - **Backoff:** 30 s, 2 min, 10 min, 30 min, plus up to 20 percent jitter. LLM jobs use their own times.
@@ -1547,6 +1550,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"      # 
 
 ## 15. Testing
 
+Run tests from PowerShell. In a shell whose folder starts with a lowercase `c:`, Vitest loads twice and every suite fails.
+
 ### Automated (`npm test`, Vitest)
 - **Unit:** signature, normalizers, keyword matching, phone and date parsing, lead merging, status changes, byte shortening, window check, encryption, price and other guards, handover words, CSV escaping, IST conversion, media rules, error mapping, FAQ price warnings, calendar days in IST, analytics grouping, alert keys.
 - **Integration** (`npm run test:db`, dev database only; refuse to run if the URL matches production): duplicate events, two workers claiming, stale locks, lease, per-chat and complete pause during generation, chats staying paused after a complete pause, one email job per event, DM retry without a second public reply, echo handling, publish timeout.
@@ -1587,7 +1592,7 @@ Target: 100 percent on prices, allergy, and attacks. At least 90 percent overall
 ## 16. Deployment
 
 1. The owner pushes to `main`, and Vercel deploys. Before each push run `npm run check` (lint, `tsc --noEmit`, tests) and `npm run build`.
-2. `vercel.json`: `{ "regions": ["bom1"] }`. Hobby allows one region.
+2. `vercel.json`: `{ "regions": ["hnd1"] }`. Hobby allows one region.
 3. `package.json`: `"postinstall": "prisma generate"`. The generated client is not committed.
 4. `prisma.config.ts` uses `DIRECT_URL`. Prisma 7 does not load env files itself, so call `process.loadEnvFile(process.env.PRISMA_ENV_FILE ?? ".env.local")` when the file exists. `prisma generate` must work on Vercel without the variable, so read `process.env.DIRECT_URL ?? ""`.
 5. **Development migration:** `npx prisma migrate dev --name <name>`. Development project only.
@@ -1699,15 +1704,17 @@ Payload note: dashboard samples use `entry.id` "0" and put messages under `chang
 **Goal:** database, login, jobs, and tick working in production.
 
 **Tasks**
-- [ ] Install the Phase 1 packages from section 5, with exact Prisma versions.
-- [ ] Add schema, `prisma.config.ts`, first migration with RLS, and database client (`PrismaPg`, pool maximum 3, one global instance in development).
-- [ ] Add `env.ts`, `crypto.ts`, `time.ts`, `text.ts`, and `api.ts`.
-- [ ] Add Supabase clients, login page, `proxy.ts`, `requireAdmin()`, and empty dashboard layout.
-- [ ] Add `InstagramClient` interface with live and mock versions, and error mapping.
-- [ ] Add enqueue, claim, runner, stale lock recovery, tick, kick, and health routes.
-- [ ] Add a basic Settings page: paste token, last tick.
-- [ ] Add `cron.sql`, `.env.example`, `vercel.json`, npm scripts, and Vitest.
+- [x] Install the Phase 1 packages from section 5, with exact Prisma versions.
+- [x] Add schema, `prisma.config.ts`, first migration with RLS, and database client (`PrismaPg`, pool maximum 3, one global instance in development).
+- [x] Add `env.ts`, `crypto.ts`, `time.ts`, `text.ts`, and `api.ts`.
+- [x] Add the Supabase server client, login page, `proxy.ts`, `requireAdmin()`, and empty dashboard layout.
+- [x] Add `InstagramClient` interface with live and mock versions, and error mapping.
+- [x] Add enqueue, claim, runner, stale lock recovery, tick, kick, and health routes.
+- [x] Add a basic Settings page: paste token, last tick.
+- [x] Add `cron.sql`, `.env.example`, `vercel.json`, npm scripts, and Vitest.
 - [ ] Owner: production variables, production migration, cron SQL.
+
+The dev database is in Sydney (`ap-southeast-2`). That is only slower for development. Production is in Tokyo (`ap-northeast-1`), so Vercel runs in `hnd1` (D39).
 
 **Files:** `prisma/*`, `prisma.config.ts`, `supabase/cron.sql`, `src/lib/{env,db,auth,crypto,time,text,api}.ts`, `src/lib/{supabase,instagram,jobs}/*`, `src/proxy.ts`, `src/app/{login,dashboard}/*`, `src/app/api/{jobs,health,settings}/*`, `.env.example`, `.gitignore`, `vercel.json`, `package.json`.
 

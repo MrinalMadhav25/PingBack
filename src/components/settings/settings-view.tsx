@@ -1,0 +1,102 @@
+"use client";
+
+import { useState } from "react";
+import { ConnectForm } from "@/components/settings/connect-form";
+import { Card, Notice } from "@/components/ui";
+import { usePolling } from "@/components/use-polling";
+import { api } from "@/lib/client-api";
+import type { Settings } from "@/lib/services/settings";
+import { formatIst } from "@/lib/time";
+
+// Dates arrive as text in JSON.
+type Json<T> = T extends Date ? string : T extends object ? { [K in keyof T]: Json<T[K]> } : T;
+type SettingsJson = Json<Settings>;
+
+const TICK_LATE_MS = 7 * 60_000;
+
+export function SettingsView() {
+  const [loaded, setLoaded] = useState<{ settings: SettingsJson; at: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      setLoaded({ settings: await api<SettingsJson>("/api/settings"), at: Date.now() });
+      setError(null);
+    } catch (reason) {
+      setError((reason as Error).message);
+    }
+  }
+  usePolling(load, 10_000);
+
+  if (!loaded) {
+    return <div className="mt-6">{error ? <Notice tone="error">{error}</Notice> : <p>Loading...</p>}</div>;
+  }
+  const { settings, at } = loaded;
+  const { account } = settings;
+  const tickIsLate = !settings.lastTickAt || at - Date.parse(settings.lastTickAt) > TICK_LATE_MS;
+
+  return (
+    <div className="mt-6 space-y-6">
+      {error && <Notice tone="error">{error}</Notice>}
+      {settings.mode === "mock" && (
+        <Notice tone="warning">Test mode: this copy of PingBack does not contact Instagram.</Notice>
+      )}
+
+      <Card title="Instagram account">
+        {account ? (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+            <dt className="text-muted">Account</dt>
+            <dd>@{account.username}</dd>
+            <dt className="text-muted">Status</dt>
+            <dd>{account.status === "CONNECTED" ? "Connected" : "Needs a new token"}</dd>
+            <dt className="text-muted">Token</dt>
+            <dd>{account.tokenExpiresAt ? `Expires ${formatIst(account.tokenExpiresAt)}` : "Does not expire"}</dd>
+            <dt className="text-muted">Last checked</dt>
+            <dd>{account.tokenCheckedAt ? formatIst(account.tokenCheckedAt) : "Never"}</dd>
+          </dl>
+        ) : (
+          <p>No account is connected yet.</p>
+        )}
+        {account?.tokenCheckError && (
+          <div className="mt-3">
+            <Notice tone="error">{account.tokenCheckError}</Notice>
+          </div>
+        )}
+        <ConnectForm isConnected={account !== null} onConnected={load} />
+      </Card>
+
+      <Card title="Background work">
+        <p>Last run: {settings.lastTickAt ? formatIst(settings.lastTickAt) : "Never"}</p>
+        {tickIsLate && (
+          <div className="mt-3">
+            <Notice tone="warning">
+              Background work has not run in the last 7 minutes. Check the Supabase schedule.
+            </Notice>
+          </div>
+        )}
+        {settings.lastTickError && (
+          <div className="mt-3">
+            <Notice tone="error">Last run failed: {settings.lastTickError}</Notice>
+          </div>
+        )}
+        <h3 className="mt-5 font-medium">Failed jobs</h3>
+        {settings.failedJobs.length === 0 ? (
+          <p className="mt-1 text-muted">None.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-line">
+            {settings.failedJobs.map((job) => (
+              <li key={job.id} className="py-2">
+                <span className="font-medium">{job.type}</span>{" "}
+                <span className="text-muted">
+                  after {job.attempts} {job.attempts === 1 ? "try" : "tries"}
+                  {job.finishedAt && `, ${formatIst(job.finishedAt)}`}
+                </span>
+                <p className="text-danger">{job.lastError}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
