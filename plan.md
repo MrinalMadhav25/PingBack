@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phase 0A in progress. Proven on the real account with Unified Login: token, reading comments and chats, public reply, private reply, ordinary DM, and publishing an image. GitHub and Vercel are set up. Phase 0B in progress: the webhook route and the privacy and data deletion pages are written and tested locally, not deployed yet. Reel, story, and carousel probes are still to run. The repo holds an untouched Next.js 16.5.3 scaffold plus `scripts/probe/`.
+**Current status:** Phase 0 is finished (2026-12-27). Proven on the real account: token, comments, chats, public and private replies, DMs, own comments, webhooks for comments, DMs, and echoes, and publishing an image, story, carousel, and Reel. Next: Phase 1, waiting for the owner to approve it.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -102,6 +102,7 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D33 | The app is called **PingBack**. Sugarloom Bakes is only the sample business. Supabase projects keep their `sugarloom-*` names | Owner decision, 2026-12-27 | |
 | D34 | The business account must be subscribed to the app's `messages` webhooks **before** a customer writes, even when polling is used. Connecting an account in Settings subscribes it and checks the result with `GET /{ig-id}/subscribed_apps`. The daily `token.check` checks it too and warns if it is missing | Found by testing: without it, replies are refused as outside the 24-hour window. Not stated in Meta's docs | Treating the subscription as optional |
 | D35 | Posts can have an optional **First comment**, posted right after publishing. It is tracked separately from the post, and it is not pinned | Owner request, 2026-12-27. Tested on a real post. Meta's comment API documents only hide, unhide, and delete, so pinning is done by hand in Instagram | Pinning through the API |
+| D36 | Message IDs are normalised by `messageKey()` before they are stored or compared. Replace `ZA` with `Z`, drop the trailing `ZD` pairs, base64-decode, and take the number after the last `:`. `igMessageId` holds that number. If decoding fails, keep the raw ID and also treat a message as a duplicate when chat, sender, text, and time (within 2 seconds) all match | Webhook `mid` decodes to `ig_dm_item:...:<number>` and the API ID to `new_ig_dm_item:...:<same number>`. Without this, polling would save each webhook message twice and the bot could answer twice. The format is undocumented, so the fallback is required | Comparing raw IDs; using one channel only |
 
 ---
 
@@ -145,14 +146,14 @@ Source numbers refer to Appendix B.
 
 | ID | Question | How to test | If it fails | Result |
 |---|---|---|---|---|
-| U1 | Can the app go Live without Business Verification? Docs conflict: [S13] ties verification to publishing, [S22] only to Advanced Access | Try to publish it | Stay in Development, use polling | |
-| U2 | Do DM webhooks arrive on Standard Access? | Phase 0B step 5 | Conversations polling | |
-| U3 | Do comment webhooks arrive for a tester? Expected: no | Phase 0B step 5 | Comment polling | |
+| U1 | Can the app go Live without Business Verification? Docs conflict: [S13] ties verification to publishing, [S22] only to Advanced Access | Try to publish it | Stay in Development, use polling | Not tried and not needed: webhooks and all calls work for tester accounts without it |
+| U2 | Do DM webhooks arrive on Standard Access? | Phase 0B step 5 | Conversations polling | **Yes** (2026-12-27), within about 1 second, from a tester account |
+| U3 | Do comment webhooks arrive for a tester? Expected: no | Phase 0B step 5 | Comment polling | **Yes** (2026-12-27), within about 5 seconds, from a tester account, although Meta documents Advanced Access as required |
 | U4 | Does the comments endpoint return the tester's comment, with `from` and `username`? | `03-list-comments.mjs` | Ask customer to DM first; see R1 | **Yes** (2026-12-27). `from.id` equals the customer's ID in chats |
-| U5 | Is the webhook `mid` equal to the Conversations API message `id`? | Compare one message | Use one DM channel only, never both | |
+| U5 | Is the webhook `mid` equal to the Conversations API message `id`? | Compare one message | Use one DM channel only, never both | **Not as text, but both contain the same message number** (2 of 2 messages, 2026-12-27). Looking up a message by its webhook `mid` fails. See D36 |
 | U6 | Does nested expansion `messages{id,created_time,from,to,message,attachments}` work? | `05-list-conversations.mjs` | One call per message, at most 20 | **Yes** for text. `attachments` not tested yet |
-| U7 | Which app secret signs webhooks? | Check a real signature | Stop and check Meta's docs | Docs say the Meta app's App Secret [S1]. Confirm in Phase 0B |
-| U8 | Is `message_echoes` delivered when replying from the Instagram app? | Reply from the phone | Find our messages by polling | Open. `message_echoes` is not among the fields the dashboard switch subscribed, so check this in Phase 0B |
+| U7 | Which app secret signs webhooks? | Check a real signature | Stop and check Meta's docs | **The Meta app secret** (`META_APP_SECRET`). Real events passed the signature check, 2026-12-27 |
+| U8 | Are echoes delivered when replying from the Instagram app? | Reply from the phone | Find our messages by polling | **Yes** (2026-12-27), with `is_echo: true`, through the `messages` field. No separate `message_echoes` field is needed |
 | U9 | Are `pg_cron` and `pg_net` available on Supabase Free? The docs state no plan restriction | Enable both | cron-job.org or similar | |
 | U10 | What are the comment polling limits with nearly zero impressions? | Log `X-Business-Use-Case-Usage` | Increase the interval | Partly: header showed 1 percent after a few calls. Watch it under real polling |
 | U11 | Does the "Allow access to messages" setting need to be on? | Section 4, step 3 | Turn it on | Chats are readable with the current settings |
@@ -570,7 +571,7 @@ model RuleMedia {
 
 model InboundEvent {
   id          String      @id @default(cuid())
-  dedupeKey   String      @unique // comment:<id>, message:<mid>, reaction:<mid>:<sender>:<time>
+  dedupeKey   String      @unique // comment:<id>, message:<key>, reaction:<key>:<sender>:<time>. <key> = messageKey(id), D36
   kind        EventKind
   source      EventSource
   payload     Json // normalized event
@@ -653,7 +654,7 @@ model Message {
   id             String         @id @default(cuid())
   conversationId String
   conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  igMessageId    String?        @unique
+  igMessageId    String?        @unique // messageKey(id), D36. Never the raw ID
   dedupeKey      String?        @unique // outbound: reply:<conv>:<last inbound id>, comment:<id>, manual:<uuid>
   sender         Sender
   kind           MessageKind    @default(TEXT)
@@ -895,7 +896,7 @@ type NormalizedEvent =
       unsupported: boolean; deleted: boolean; at: string }
   | { kind: "REACTION"; mid: string; customerId: string; action: "react" | "unreact"; emoji?: string; at: string };
 ```
-A webhook comment has no own timestamp in the documented example, so use `entry.time`. Handle seconds and milliseconds. A deleted message uses key `message:<mid>:deleted`, sets `deletedAt`, and clears the text.
+A webhook comment has no own timestamp in the documented example, so use `entry.time`. Handle seconds and milliseconds. A deleted message uses key `message:<key>:deleted`, sets `deletedAt`, and clears the text.
 
 ### Feature 1: Comment automation
 
@@ -1053,8 +1054,8 @@ Automation never moves a status backwards and never changes WON or LOST. If fiel
    The bot replies only when **both** are off. **Resume a chat:** clears its pause, attention flag, and unsure count (the last reason is kept for analytics but not shown), and sets `handledThroughAt = now` (D18). **End the complete pause:** sets `handledThroughAt = now` for all chats in the same transaction, so there is no burst of late replies. Chats that were paused one by one stay paused.
 3. **Manual reply:** in one transaction, pause with HUMAN_REPLY, set `handledThroughAt = now`, and create the message with sender HUMAN. Then send. If sending fails, the bot stays paused and the message shows an error.
 4. **Reply from the Instagram app (ECHO):**
-   - `mid` is already in `Message`: it is ours, stop.
-   - Otherwise, if this chat has an outbound message in SENDING or UNKNOWN: if text matches, attach the `mid` and set SENT. If text differs, check again in 20 seconds.
+   - `messageKey(mid)` is already in `Message`: it is ours, stop.
+   - Otherwise, if this chat has an outbound message in SENDING or UNKNOWN: if text matches, attach `messageKey(mid)` and set SENT. If text differs, check again in 20 seconds.
    - Otherwise, if a comment DM is SENDING for this account with the same text, check again in 20 seconds.
    - Otherwise a human sent it: save as HUMAN and pause with HUMAN_REPLY.
    - Ignore echoes older than `connectedAt`.
@@ -1471,7 +1472,7 @@ The conditions skip needless calls. They matter because Vercel Hobby includes on
 |---|---|
 | Inbound event | Unique `InboundEvent.dedupeKey` |
 | Comment | Unique `igCommentId`, separate guarded statuses |
-| Inbound message | Unique `igMessageId` |
+| Inbound message | Unique `igMessageId`, normalised with `messageKey()` (D36) |
 | Bot reply | Unique `Message.dedupeKey`, conversation lease |
 | Manual reply | `clientId` as key |
 | Publishing | Guarded status, saved container IDs, CONFIRM step |
@@ -1653,7 +1654,7 @@ Tick tasks when done. A phase is finished only when its acceptance criteria are 
   - [x] `05-list-conversations.mjs`: chats, latest messages, and IDs
   - [ ] `06-subscribe.mjs`: `POST /{ig-id}/subscribed_apps?subscribed_fields=comments,messages,message_echoes,message_reactions`
   - [x] `07-send-dm.mjs <ig-id> <igsid> <text>`
-  - [ ] `08-publish-other.mjs <ig-id> <reel|story|carousel> <urls...>` (written, runs in Phase 0B)
+  - [x] `08-publish-other.mjs <ig-id> <reel|story|carousel> <urls...>`
   - [x] `09-quota.mjs`
 - [x] Customer account sends a DM and comments on the published post. Run the scripts.
 - [x] Deploy the current scaffold to Vercel.
@@ -1672,17 +1673,21 @@ Tick tasks when done. A phase is finished only when its acceptance criteria are 
 **Tasks**
 - [x] 1. Create a minimal webhook route: GET handshake, POST signature check, log event type, IDs, and structure without message text.
 - [x] 2. Create static `/privacy` and `/data-deletion` pages.
-- [ ] 3. Owner deploys and completes section 4, step 11.
-- [ ] 4. Use the dashboard **Test** button for each field.
-- [ ] 5. In Development mode, send a real DM, a real comment, and a phone reply. Then try Live (section 4, step 12) and repeat.
-- [ ] 6. Save redacted payloads as fixtures. Fill in the tables below and in section 3.
-- [ ] 7. Run `08-publish-other.mjs` for Reel, story, and carousel, if not done.
+- [x] 3. Owner deploys and completes section 4, step 11.
+- [x] 4. Use the dashboard **Test** button for each field.
+- [x] 5. In Development mode, send a real DM, a real comment, and a phone reply. Then try Live (section 4, step 12) and repeat.
+- [x] 6. Save redacted payloads as fixtures. Fill in the tables below and in section 3.
+- [x] 7. Run `08-publish-other.mjs` for Reel, story, and carousel, if not done.
 
 | Channel | Dashboard test | Real, Development | Real, Live | Decision |
 |---|---|---|---|---|
-| Comments | | | | |
-| DMs | | | | |
-| Echoes | | | | |
+| Comments | Received | Received | Not tried | Webhook, polling as safety net |
+| DMs | Received | Received | Not tried | Webhook, polling as safety net |
+| Echoes | No separate field | Received with `messages` (U8) | Not tried | Webhook, polling as safety net |
+
+Result: all four formats publish. A 10 second, 8 MB Reel took about 70 seconds to process; images were ready within seconds. Going Live was skipped because it is not needed (U1).
+
+Payload note: dashboard samples use `entry.id` "0" and put messages under `changes`. Real DMs come under `messaging`. Ignore any event whose `entry.id` is not our account.
 
 **Files:** `src/app/api/webhooks/instagram/route.ts`, `src/lib/instagram/signature.ts`, `src/app/privacy/page.tsx`, `src/app/data-deletion/page.tsx`, `src/lib/instagram/redact.ts`, `src/components/legal-page.tsx`, `tests/fixtures/webhooks/*`.
 
