@@ -6,6 +6,20 @@ export const MAX_KEYWORDS = 30;
 export const PRIVATE_REPLY_DAYS = 7;
 export const RATE_LIMIT_WAIT_SECONDS = 600;
 
+export const CHAT = {
+  /** Instagram allows replies for 24 hours. Stop a little earlier. */
+  windowMs: 24 * 3_600_000 - 5 * 60_000,
+  /** Wait for more messages, so that several quick ones get one reply. */
+  groupSeconds: 8,
+  /** Never keep the first message waiting longer than this. */
+  maxGroupMs: 30_000,
+  leaseSeconds: 90,
+  historyMessages: 20,
+  historyChars: 6000,
+  /** Waits between tries when the AI is not available. */
+  llmRetrySeconds: [15, 45, 120, 300],
+} as const;
+
 export const COMMENT_POLL = {
   mediaListSize: 25,
   maxPosts: 10,

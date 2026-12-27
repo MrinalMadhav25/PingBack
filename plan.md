@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phases 0 and 1 are live in production. Phase 2, comment automation, is built and tested locally with the mock client (2026-12-27). It still needs the owner to push it, turn on the starter rule, and test with real comments. Next is Phase 3.
+**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is built and passes all local tests. It still needs the production migration and FAQ seed, the Gemini variables in Vercel, and a real chat.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -109,13 +109,17 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D40 | Phase 2 choices. The starter rule is a form template (`src/config/starter-rule.ts`) instead of seeded data. It uses whole-word matching with plurals. DM webhooks are only logged until Phase 3. Rules are edited on one page. The DM `Message` row is created once the DM is confirmed sent, and until then `CommentEvent.dmStatus` is the source of truth | No seeding against production, and the owner sees the texts before turning them on. "Contains rate" would also match "celebrate" | Seeding the rule, `/rules/new` and `/rules/[id]` pages |
 | D41 | The cron condition has no polling part. Comment checks run on the 5-minute tick, or every 60 seconds while the dashboard is open | Webhooks arrive in seconds, so polling is only a safety net. This saves Vercel CPU time and needs no new SQL in production | Waking the app every minute to poll |
 | D42 | Chats are found by comparing `participants`. The `user_id` filter of `/{ig-id}/conversations` is not used | Tested 2026-12-27: Instagram ignored the filter and returned another person's chat for an invented ID | Trusting the filter |
+| D43 | AI replies have their own switch, stored as `InstagramAccount.aiRepliesSince` (null = off). They start off. Only messages sent after switching on are answered. Settings also gets the whole-bot switch now instead of in Phase 5 | Strangers may reach the bot, so the owner decides when it starts, and old messages never get a late answer | One switch for everything |
+| D44 | Starting FAQs are added with `npx prisma db seed`, which never changes an existing FAQ. Run it once for each database | FAQs become editable in the dashboard later, so a rerun must not undo edits | Seeding in a migration |
+| D45 | Until Phases 4 and 5: `needsHuman`, an unsure answer, or a fallback only sets `needsAttention`, and echoes from the Instagram app are ignored. The lead fields join the AI output in Phase 4 | A chat must not be paused before the dashboard can resume it | Pausing now |
+| D46 | The Activity list hides PingBack's own replies (`IGNORED_OWN`). They are still saved | They only repeat what each item already shows | Showing them |
 
 ---
 
 ## 3. Assumptions, open questions, and UNVERIFIED items
 
 ### Assumptions
-- A1. The customer account is also added as an Instagram tester, because Standard Access data may be limited to people with roles.
+- A1. The customer account is also added as an Instagram tester, because Standard Access data may be limited to people with roles. **Update 2026-12-27:** the owner reports that comment automation also works for an account that is not a tester. Meta documents a limit here, so this could change. Demo with tester accounts, and test DMs from a non-tester in Phase 3.
 - A2. The four media formats are tested with owned or fictional content.
 - A3. Comment rules reply only to top-level comments. Replies inside threads are ignored in both webhook and polling.
 - A4. If several matching comments come from one person, each gets its own reply.
@@ -502,6 +506,7 @@ model InstagramAccount {
   tokenCheckError     String?
   botEnabled          Boolean       @default(true) // false = complete pause
   botDisabledAt       DateTime?
+  aiRepliesSince      DateTime? // null = AI replies to DMs are off (D43)
   alertsEnabled       Boolean       @default(true) // email alerts
   connectedAt         DateTime      @default(now()) // ignore anything older
   commentPollEnabled  Boolean       @default(true)
@@ -851,7 +856,7 @@ Every route except the four public ones calls `requireAdmin()`. Every change als
 | `GET /api/analytics` | `?days=7\|30\|90` | `{ totals, daily: [{ date, comments, inbound, botReplies, humanReplies, newLeads, qualified }], funnel, leadsBySource, topRules, handoverReasons }` |
 | `POST /api/settings/test-alert` | | `{ sent: true }`, or the email error |
 | `GET /api/settings` | | `{ account: { username, status, tokenExpiresAt, tokenCheckedAt, tokenCheckError, botEnabled, alertsEnabled, polling }, lastTickAt, failedJobs: Job[], llm: { provider, model } }`. Never returns the token |
-| `PATCH /api/settings` | `{ botEnabled?, alertsEnabled?, commentPollSeconds?, dmPollSeconds?, commentPollEnabled?, dmPollEnabled? }` | Settings. Intervals 30 to 3600 |
+| `PATCH /api/settings` | `{ botEnabled?, aiReplies?, alertsEnabled?, commentPollSeconds?, dmPollSeconds?, commentPollEnabled?, dmPollEnabled? }` | Settings. Intervals 30 to 3600 |
 | `POST /api/settings/instagram` | `{ token, igUserId? }` | `{ igUserId, username, tokenExpiresAt }` after checking the assigned accounts and permissions. If the token covers several accounts and no `igUserId` was sent, 409 with the list |
 | `POST /api/settings/instagram/check` | | `{ ok, tokenCheckedAt, tokenCheckError }` |
 | `POST /api/jobs/:id/retry` | | Job, only when FAILED |
@@ -1735,7 +1740,7 @@ The dev database is in Sydney (`ap-southeast-2`). That is only slower for develo
 - [x] Add media sync and comment polling.
 - [x] Add rules API with a simple rules page, and a read-only activity log.
 - [x] Offer one starter rule: keywords `price, prices, cake, cakes, order, rate, rates, कीमत` (D40).
-- [ ] Owner: push, turn on the starter rule, and comment from the customer account on a post and a Reel.
+- [x] Owner: push, turn on the starter rule, and comment from the customer account on a post and a Reel.
 - [x] Add unit tests for matching, normalizing, and own comments, and integration tests for duplicates and partial retry.
 
 **Files:** `src/lib/instagram/normalize.ts`, `src/lib/services/{ingest,comments,polling,send}.ts`, `src/lib/jobs/handlers.ts`, `src/app/api/{rules,comments,instagram}/*`, `src/app/dashboard/{rules,activity}/*`, `prisma/seed.ts`, `tests/*`.
@@ -1748,13 +1753,13 @@ The dev database is in Sydney (`ap-southeast-2`). That is only slower for develo
 **Goal:** the bot holds a correct conversation.
 
 **Tasks**
-- [ ] Add `business.ts` from Appendix A, and seed the FAQs into `BusinessFaq`. The prompt reads FAQs from the database.
-- [ ] Add LLM interface, Gemini and mock providers, prompt, schema, and guards.
-- [ ] Add message, reaction, and deletion handlers, with contact, conversation, and basic lead creation.
-- [ ] Add reply job: grouping, lease, stored draft, newer-message check.
-- [ ] Complete `sendMessage()`: window, bytes, pause, UNKNOWN, reconcile.
-- [ ] Add DM polling.
-- [ ] Add tests for grouping, lease, guards, and window.
+- [x] Add `business.ts` from Appendix A, and seed the FAQs into `BusinessFaq`. The prompt reads FAQs from the database.
+- [x] Add LLM interface, Gemini and mock providers, prompt, schema, and guards.
+- [x] Add message, reaction, and deletion handlers, with contact, conversation, and basic lead creation.
+- [x] Add reply job: grouping, lease, stored draft, newer-message check.
+- [x] Complete `sendMessage()`: window, bytes, pause, UNKNOWN, reconcile.
+- [x] Add DM polling.
+- [x] Add tests for grouping, lease, guards, and window.
 
 **Files:** `src/config/{business,limits}.ts`, `prisma/seed.ts`, `src/lib/services/faqs.ts`, `src/lib/llm/*`, `src/lib/services/{conversations,send,polling}.ts`, `src/lib/jobs/handlers.ts`, `tests/*`.
 

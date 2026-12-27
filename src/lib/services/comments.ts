@@ -2,7 +2,7 @@ import "server-only";
 import type { CommentOutcome, EventSource, InstagramAccount } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { InstagramError } from "@/lib/instagram/errors";
-import type { NormalizedEvent } from "@/lib/instagram/normalize";
+import type { CommentEventData } from "@/lib/instagram/normalize";
 import { enqueue } from "@/lib/jobs/enqueue";
 import { chooseRule } from "@/lib/matching";
 import { clientFor } from "@/lib/services/accounts";
@@ -10,7 +10,7 @@ import { ensureContact } from "@/lib/services/contacts";
 import { saveMedia } from "@/lib/services/media";
 
 /** Decides once what to do with a comment, and queues the public reply and the DM separately. */
-export async function handleComment(event: NormalizedEvent, source: EventSource): Promise<void> {
+export async function handleComment(event: CommentEventData, source: EventSource): Promise<void> {
   const account = await db().instagramAccount.findUnique({ where: { igUserId: event.igAccountId } });
   if (!account) return;
 

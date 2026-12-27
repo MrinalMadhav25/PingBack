@@ -11,6 +11,17 @@ export class RescheduleJob extends Error {
   }
 }
 
+/** Counts as a failed attempt, but with its own waiting time. */
+export class RetryJob extends Error {
+  constructor(
+    message: string,
+    readonly delaySeconds: number,
+  ) {
+    super(message);
+    this.name = "RetryJob";
+  }
+}
+
 /** Retrying cannot help, so fail at once. */
 export class PermanentJobError extends Error {
   constructor(message: string) {

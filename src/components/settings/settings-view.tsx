@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { BotSwitches } from "@/components/settings/bot-switches";
 import { ConnectForm } from "@/components/settings/connect-form";
 import { Card, Notice } from "@/components/ui";
 import { usePolling } from "@/components/use-polling";
@@ -62,6 +63,15 @@ export function SettingsView() {
         )}
         <ConnectForm isConnected={account !== null} onConnected={load} />
       </Card>
+
+      {account && (
+        <BotSwitches
+          botEnabled={account.botEnabled}
+          aiReplies={account.aiRepliesSince !== null}
+          aiModel={settings.llm.model}
+          onChanged={load}
+        />
+      )}
 
       <Card title="Background work">
         <p>Last run: {settings.lastTickAt ? formatIst(settings.lastTickAt) : "Never"}</p>

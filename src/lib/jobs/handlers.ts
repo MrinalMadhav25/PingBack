@@ -1,14 +1,19 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { commentEventSchema } from "@/lib/instagram/normalize";
+import { eventSchema } from "@/lib/instagram/normalize";
 import type { JobHandlers } from "@/lib/jobs/types";
 import { handleComment } from "@/lib/services/comments";
-import { pollComments } from "@/lib/services/polling";
-import { reconcileReply, sendCommentReply } from "@/lib/services/send";
+import { handleMessage, handleReaction, loadProfile, replyToConversation } from "@/lib/services/conversations";
+import { pollChats, pollComments } from "@/lib/services/polling";
+import { reconcileMessage, reconcileReply, sendCommentReply, sendMessage } from "@/lib/services/send";
 
 const replyJob = z.object({ commentEventId: z.string(), text: z.string(), isRetry: z.boolean().optional() });
 const reconcileJob = replyJob.extend({ target: z.enum(["public", "dm"]), attemptAt: z.string() });
+const chatReconcileJob = z.object({ messageId: z.string(), attemptAt: z.string(), isRetry: z.boolean().optional() });
+const sendJob = z.object({ messageId: z.string(), isRetry: z.boolean().optional() });
+const accountJob = z.object({ accountId: z.string() });
+const replyToChatJob = z.object({ conversationId: z.string(), messageId: z.string() });
 
 /** Job type to handler. Later phases add theirs here. Types without a handler stay queued. */
 export const handlers: JobHandlers = {
@@ -17,16 +22,30 @@ export const handlers: JobHandlers = {
     const event = await db().inboundEvent.findUnique({ where: { id: eventId } });
     if (!event || event.processedAt) return;
     try {
-      await handleComment(commentEventSchema.parse(event.payload), event.source);
+      const data = eventSchema.parse(event.payload);
+      if (data.kind === "COMMENT") await handleComment(data, event.source);
+      else if (data.kind === "MESSAGE") await handleMessage(data);
+      else await handleReaction(data);
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 500) : "Unknown error";
       await db().inboundEvent.update({ where: { id: eventId }, data: { error: message } });
       throw error;
     }
-    await db().inboundEvent.update({ where: { id: eventId }, data: { processedAt: new Date(), error: null } });
+    // updateMany, because handling a deleted message also removes its event.
+    await db().inboundEvent.updateMany({ where: { id: eventId }, data: { processedAt: new Date(), error: null } });
   },
   "comment.public_reply": (job) => sendCommentReply("public", replyJob.parse(job.payload)),
   "comment.private_reply": (job) => sendCommentReply("dm", replyJob.parse(job.payload)),
-  "message.reconcile": (job) => reconcileReply(reconcileJob.parse(job.payload)),
-  "poll.comments": (job) => pollComments(z.object({ accountId: z.string() }).parse(job.payload).accountId),
+  "conversation.reply": (job) => replyToConversation(job, replyToChatJob.parse(job.payload)),
+  "message.send": async (job) => {
+    const { messageId, isRetry } = sendJob.parse(job.payload);
+    await sendMessage(messageId, isRetry);
+  },
+  "message.reconcile": (job) => {
+    const chat = chatReconcileJob.safeParse(job.payload);
+    return chat.success ? reconcileMessage(chat.data) : reconcileReply(reconcileJob.parse(job.payload));
+  },
+  "contact.profile": (job) => loadProfile(z.object({ contactId: z.string() }).parse(job.payload).contactId),
+  "poll.comments": (job) => pollComments(accountJob.parse(job.payload).accountId),
+  "poll.dms": (job) => pollChats(accountJob.parse(job.payload).accountId),
 };

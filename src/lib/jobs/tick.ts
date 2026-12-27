@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { recoverStaleJobs } from "@/lib/jobs/claim";
-import { runJobs } from "@/lib/jobs/runner";
+import { REPLY_LOOK_AHEAD_MS, runJobs } from "@/lib/jobs/runner";
 import { queueDuePolls } from "@/lib/services/polling";
 
 const KICK_GAP_MS = 15_000;
@@ -33,7 +33,7 @@ export async function runTick(): Promise<void> {
   try {
     await recoverStaleJobs();
     await queueDuePolls();
-    await runJobs();
+    await runJobs({ lookAheadMs: REPLY_LOOK_AHEAD_MS });
   } catch (error) {
     lastError = (error instanceof Error ? error.message : "Unknown error").slice(0, 500);
     console.error("tick: failed", lastError);

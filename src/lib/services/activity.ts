@@ -7,12 +7,13 @@ export const ACTIVITY_FILTERS = ["all", "matched", "problem", "ignored"] as cons
 export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
 
 const where: Record<ActivityFilter, Prisma.CommentEventWhereInput> = {
-  all: {},
+  // Our own replies come back as comments. They would only repeat what each item shows.
+  all: { outcome: { not: "IGNORED_OWN" } },
   matched: { outcome: "MATCHED" },
   problem: {
     OR: [{ publicReplyStatus: { in: ["FAILED", "UNKNOWN"] } }, { dmStatus: { in: ["FAILED", "UNKNOWN"] } }],
   },
-  ignored: { outcome: { notIn: ["MATCHED", "PENDING"] } },
+  ignored: { outcome: { notIn: ["MATCHED", "PENDING", "IGNORED_OWN"] } },
 };
 
 export async function listActivity(input: {

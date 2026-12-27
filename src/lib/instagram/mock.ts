@@ -1,13 +1,15 @@
 import { InstagramError } from "@/lib/instagram/errors";
 import {
   REQUIRED_PERMISSIONS,
+  type InstagramChat,
   type InstagramClient,
   type InstagramComment,
   type InstagramMediaItem,
   type InstagramMessage,
 } from "@/lib/instagram/types";
 
-type SentReply = { target: "public" | "dm"; commentId: string; text: string };
+/** `to` is a comment ID, or the customer's ID for a chat message. */
+type SentReply = { target: "public" | "dm" | "chat"; to: string; text: string };
 
 /** What the pretend Instagram holds. Tests read and change it. */
 type MockState = {
@@ -16,6 +18,7 @@ type MockState = {
   comments: Map<string, InstagramComment[]>;
   replies: Map<string, InstagramComment[]>;
   messages: Map<string, InstagramMessage[]>;
+  chats: InstagramChat[];
   sent: SentReply[];
   /** Called before each reply. Throw an InstagramError here to test a failure. */
   beforeReply: ((reply: SentReply) => void) | null;
@@ -44,6 +47,7 @@ export const mockInstagram: MockState = (globalForMock.mockInstagram ??= {
   comments: new Map(),
   replies: new Map(),
   messages: new Map(),
+  chats: [],
   sent: [],
   beforeReply: null,
 });
@@ -100,18 +104,33 @@ export class MockInstagramClient implements InstagramClient {
   }
 
   async replyToComment(commentId: string, text: string) {
-    this.send({ target: "public", commentId, text });
+    this.send({ target: "public", to: commentId, text });
     return nextId();
   }
 
   async sendPrivateReply(_accountId: string, commentId: string, text: string) {
-    this.send({ target: "dm", commentId, text });
+    this.send({ target: "dm", to: commentId, text });
     return { recipientId: `16${commentId}`, messageId: nextId() };
   }
 
   async listRecentMessages(_accountId: string, userId: string) {
     this.checkToken();
     return mockInstagram.messages.get(userId) ?? null;
+  }
+
+  async listChats() {
+    this.checkToken();
+    return mockInstagram.chats;
+  }
+
+  async sendMessage(_accountId: string, userId: string, text: string) {
+    this.send({ target: "chat", to: userId, text });
+    return nextId();
+  }
+
+  async getProfile() {
+    this.checkToken();
+    return { username: "mock.customer", name: "Mock Customer" };
   }
 
   private send(reply: SentReply) {

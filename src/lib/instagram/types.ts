@@ -19,12 +19,25 @@ export type InstagramComment = {
   parentId: string | null;
 };
 
-export type InstagramMessage = { id: string; text: string; at: Date; fromId: string | null };
+export const MESSAGE_KINDS = ["TEXT", "IMAGE", "VIDEO", "AUDIO", "SHARE", "UNSUPPORTED"] as const;
+export type MessageKind = (typeof MESSAGE_KINDS)[number];
+
+export type InstagramMessage = {
+  id: string;
+  text: string;
+  at: Date;
+  fromId: string | null;
+  fromUsername: string | null;
+  kind: MessageKind;
+  attachmentUrl: string | null;
+};
+
+export type InstagramChat = { updatedAt: Date; participantIds: string[]; messages: InstagramMessage[] };
 
 /** Share of the hourly allowance used, as last reported by Instagram. */
 export type InstagramUsage = { percent: number };
 
-/** Comments and private replies. Later phases add chats and publishing. */
+/** Comments and chats. Phase 7 adds publishing. */
 export interface InstagramClient {
   /** Accounts this token may use. */
   listAccounts(): Promise<InstagramAccountRef[]>;
@@ -49,6 +62,11 @@ export interface InstagramClient {
   ): Promise<{ recipientId: string | null; messageId: string | null }>;
   /** Latest messages with one person, or null when their chat cannot be found. */
   listRecentMessages(accountId: string, userId: string): Promise<InstagramMessage[] | null>;
+  /** The latest chats with their latest messages, both newest first. */
+  listChats(accountId: string): Promise<InstagramChat[]>;
+  /** Sends a DM and returns its ID. Works only within 24 hours of the customer's last message. */
+  sendMessage(accountId: string, userId: string, text: string): Promise<string | null>;
+  getProfile(userId: string): Promise<{ username: string | null; name: string | null }>;
 
   readonly usage: InstagramUsage;
 }

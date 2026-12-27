@@ -1,9 +1,9 @@
 import "server-only";
 import { COMMENT_POLL } from "@/config/limits";
-import type { InstagramAccount, InstagramMedia } from "@/generated/prisma/client";
+import type { InstagramAccount, InstagramMedia, Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { InstagramError } from "@/lib/instagram/errors";
-import { normalizePolledComment, type NormalizedEvent } from "@/lib/instagram/normalize";
+import { normalizePolledChat, normalizePolledComment, type NormalizedEvent } from "@/lib/instagram/normalize";
 import type { InstagramClient } from "@/lib/instagram/types";
 import { enqueue } from "@/lib/jobs/enqueue";
 import { clientFor, markTokenInvalid } from "@/lib/services/accounts";
@@ -14,39 +14,65 @@ import { secondsFromNow } from "@/lib/time";
 
 const MINUTE_MS = 60_000;
 
-/** Queues a comment check for each account that is due and has an active rule. */
+/** Queues the comment and chat checks that are due. */
 export async function queueDuePolls(): Promise<void> {
   const now = new Date();
-  const due = await db().instagramAccount.findMany({
+  const accounts = await db().instagramAccount.findMany({
     where: {
       status: "CONNECTED",
-      commentPollEnabled: true,
-      nextCommentPollAt: { lte: now },
-      OR: [{ rateLimitedUntil: null }, { rateLimitedUntil: { lte: now } }],
-      rules: { some: { enabled: true } },
-    },
-    select: { id: true, nextCommentPollAt: true, commentPollSeconds: true },
-  });
-  for (const account of due) {
-    await db().$transaction(async (tx) => {
-      // Only one tick can move the time forward, so a check is queued once.
-      const { count } = await tx.instagramAccount.updateMany({
-        where: { id: account.id, nextCommentPollAt: account.nextCommentPollAt },
-        data: { nextCommentPollAt: secondsFromNow(account.commentPollSeconds, now) },
-      });
-      if (count === 0) return;
-      await enqueue(
+      AND: [
+        { OR: [{ rateLimitedUntil: null }, { rateLimitedUntil: { lte: now } }] },
         {
-          type: "poll.comments",
-          payload: { accountId: account.id },
-          dedupeKey: `poll.comments:${account.id}:${account.nextCommentPollAt.getTime()}`,
-          // The next check does the same work, so a failed one is not repeated.
-          maxAttempts: 1,
+          OR: [
+            { commentPollEnabled: true, nextCommentPollAt: { lte: now }, rules: { some: { enabled: true } } },
+            { dmPollEnabled: true, nextDmPollAt: { lte: now } },
+          ],
         },
-        tx,
+      ],
+    },
+    include: { rules: { where: { enabled: true }, select: { id: true }, take: 1 } },
+  });
+  for (const account of accounts) {
+    if (account.commentPollEnabled && account.nextCommentPollAt <= now && account.rules.length > 0) {
+      await queuePoll("poll.comments", account.id, account.nextCommentPollAt, (tx) =>
+        tx.instagramAccount.updateMany({
+          where: { id: account.id, nextCommentPollAt: account.nextCommentPollAt },
+          data: { nextCommentPollAt: secondsFromNow(account.commentPollSeconds, now) },
+        }),
       );
-    });
+    }
+    if (account.dmPollEnabled && account.nextDmPollAt <= now) {
+      await queuePoll("poll.dms", account.id, account.nextDmPollAt, (tx) =>
+        tx.instagramAccount.updateMany({
+          where: { id: account.id, nextDmPollAt: account.nextDmPollAt },
+          data: { nextDmPollAt: secondsFromNow(account.dmPollSeconds, now) },
+        }),
+      );
+    }
   }
+}
+
+/** Only one tick can move the time forward, so a check is queued once. */
+async function queuePoll(
+  type: string,
+  accountId: string,
+  dueAt: Date,
+  moveForward: (tx: Prisma.TransactionClient) => Promise<{ count: number }>,
+): Promise<void> {
+  await db().$transaction(async (tx) => {
+    const { count } = await moveForward(tx);
+    if (count === 0) return;
+    await enqueue(
+      {
+        type,
+        payload: { accountId },
+        dedupeKey: `${type}:${accountId}:${dueAt.getTime()}`,
+        // The next check does the same work, so a failed one is not repeated.
+        maxAttempts: 1,
+      },
+      tx,
+    );
+  });
 }
 
 /** Finds comments that no webhook delivered. */
@@ -78,11 +104,7 @@ export async function pollComments(accountId: string): Promise<void> {
       });
     }
   } catch (error) {
-    if (!(error instanceof InstagramError)) throw error;
-    if (error.kind === "rate_limited") await pauseForRateLimit(accountId, error);
-    else if (error.kind === "invalid_token") await markTokenInvalid(accountId);
-    else if (error.kind === "unknown") console.warn("poll: no clear answer from Instagram");
-    else throw error;
+    await handlePollError(accountId, error);
   }
 }
 
@@ -132,4 +154,36 @@ async function pollPost(
     where: { id: post.id },
     data: { lastPolledCount: post.commentsCount, lastFullSweepAt: new Date() },
   });
+}
+
+/** Finds customer messages that no webhook delivered. One call reads the latest chats. */
+export async function pollChats(accountId: string): Promise<void> {
+  const account = await db().instagramAccount.findUnique({ where: { id: accountId } });
+  if (!account || account.status !== "CONNECTED") return;
+  if (account.rateLimitedUntil && account.rateLimitedUntil > new Date()) return;
+  try {
+    const chats = await clientFor(account).listChats(account.igUserId);
+    // A little overlap, because a chat can change while it is being read.
+    const changedAfter = (account.dmPollCursorAt?.getTime() ?? 0) - 2 * MINUTE_MS;
+    const changed = chats.filter((chat) => chat.updatedAt.getTime() > changedAfter);
+    const connectedAt = account.connectedAt.getTime();
+    const events = changed
+      .flatMap((chat) => normalizePolledChat(chat, account.igUserId))
+      .filter((event) => Date.parse(event.at) >= connectedAt);
+    await ingestEvents(events, "POLLING");
+    if (changed.length > 0) {
+      const dmPollCursorAt = new Date(Math.max(...changed.map((chat) => chat.updatedAt.getTime())));
+      await db().instagramAccount.update({ where: { id: accountId }, data: { dmPollCursorAt } });
+    }
+  } catch (error) {
+    await handlePollError(accountId, error);
+  }
+}
+
+async function handlePollError(accountId: string, error: unknown): Promise<void> {
+  if (!(error instanceof InstagramError)) throw error;
+  if (error.kind === "rate_limited") await pauseForRateLimit(accountId, error);
+  else if (error.kind === "invalid_token") await markTokenInvalid(accountId);
+  else if (error.kind === "unknown") console.warn("poll: no clear answer from Instagram");
+  else throw error;
 }

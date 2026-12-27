@@ -1,13 +1,22 @@
 import "server-only";
-import { PRIVATE_REPLY_DAYS, RATE_LIMIT_WAIT_SECONDS } from "@/config/limits";
-import type { CommentEvent, DeliveryStatus, InstagramAccount, Prisma } from "@/generated/prisma/client";
+import { CHAT, MAX_DM_BYTES, PRIVATE_REPLY_DAYS, RATE_LIMIT_WAIT_SECONDS } from "@/config/limits";
+import type {
+  CommentEvent,
+  Conversation,
+  DeliveryStatus,
+  InstagramAccount,
+  Message,
+  Prisma,
+} from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { InstagramError } from "@/lib/instagram/errors";
 import { messageKey } from "@/lib/instagram/message-key";
+import type { InstagramMessage } from "@/lib/instagram/types";
 import { enqueue } from "@/lib/jobs/enqueue";
 import { RescheduleJob } from "@/lib/jobs/types";
 import { clientFor, markTokenInvalid } from "@/lib/services/accounts";
 import { ensureContact } from "@/lib/services/contacts";
+import { byteLength } from "@/lib/text";
 import { secondsFromNow } from "@/lib/time";
 
 export type ReplyTarget = "public" | "dm";
@@ -285,4 +294,189 @@ export async function pauseForRateLimit(accountId: string, error: InstagramError
   await db().instagramAccount.update({ where: { id: accountId }, data: { rateLimitedUntil } });
   console.warn("instagram: rate limit reached, waiting until", rateLimitedUntil.toISOString());
   return rateLimitedUntil;
+}
+
+export type ChatReconcileJob = { messageId: string; attemptAt: string; isRetry?: boolean };
+
+/** The only way to send a chat message. Sends it at most once and returns its new status. */
+export async function sendMessage(messageId: string, isRetry = false): Promise<DeliveryStatus> {
+  const message = await db().message.findUniqueOrThrow({
+    where: { id: messageId },
+    include: { conversation: { include: { contact: { include: { account: true } } } } },
+  });
+  const { contact } = message.conversation;
+  const { account } = contact;
+  if (message.status === "PENDING" && account.rateLimitedUntil && account.rateLimitedUntil > new Date()) {
+    throw new RescheduleJob(account.rateLimitedUntil);
+  }
+
+  // Before the claim: if the token cannot be read, nothing is left half sent.
+  const client = clientFor(account);
+  const attemptAt = new Date();
+  const claim = await claimMessage(messageId, attemptAt);
+  if (claim === "busy") throw new RescheduleJob(secondsFromNow(180));
+  if (claim === "lost") return markMessageUnknown(messageId, message.sentAt, isRetry);
+  if (claim !== "send") return claim;
+
+  let igId: string | null;
+  try {
+    igId = await client.sendMessage(account.igUserId, contact.igsid, message.text ?? "");
+  } catch (error) {
+    if (!(error instanceof InstagramError)) throw error;
+    if (error.kind === "unknown") return markMessageUnknown(messageId, attemptAt, isRetry);
+    if (error.kind === "rate_limited") {
+      const until = await pauseForRateLimit(account.id, error);
+      await db().message.updateMany({
+        where: { id: messageId, status: "SENDING" },
+        data: { status: "PENDING", error: "Instagram's limit was reached. Waiting to try again." },
+      });
+      throw new RescheduleJob(until);
+    }
+    if (error.kind === "invalid_token") await markTokenInvalid(account.id);
+    await db().$transaction([
+      db().message.updateMany({
+        where: { id: messageId, status: "SENDING" },
+        data: { status: "FAILED", error: error.message.slice(0, 500) },
+      }),
+      db().conversation.update({ where: { id: message.conversationId }, data: { needsAttention: true } }),
+    ]);
+    return "FAILED";
+  }
+  await markMessageSent(messageId, igId);
+  return "SENT";
+}
+
+/** The last checks, under a lock on the chat, so a pause that came first always wins. */
+async function claimMessage(
+  id: string,
+  attemptAt: Date,
+): Promise<"send" | "busy" | "lost" | Exclude<DeliveryStatus, "PENDING" | "SENDING">> {
+  return db().$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT c."id" FROM "Conversation" c JOIN "Message" m ON m."conversationId" = c."id"
+      WHERE m."id" = ${id} FOR UPDATE OF c`;
+    const message = await tx.message.findUniqueOrThrow({
+      where: { id },
+      include: { conversation: { include: { contact: { include: { account: true } } } } },
+    });
+    // While a message is SENDING, sentAt is the time of the attempt.
+    if (message.status === "SENDING") {
+      return Date.now() - message.sentAt.getTime() > LOST_AFTER_MS ? "lost" : "busy";
+    }
+    if (message.status !== "PENDING") return message.status;
+
+    const { conversation } = message;
+    const reason = chatSkipReason(message, conversation, conversation.contact.account);
+    await tx.message.update({
+      where: { id },
+      data: reason ? { status: "SKIPPED", error: reason } : { status: "SENDING", error: null, sentAt: attemptAt },
+    });
+    return reason ? "SKIPPED" : "send";
+  });
+}
+
+function chatSkipReason(message: Message, conversation: Conversation, account: InstagramAccount): string | null {
+  if (account.status !== "CONNECTED") return "Instagram was not connected.";
+  if (message.sender === "BOT") {
+    if (!account.botEnabled) return "The bot was paused.";
+    if (!account.aiRepliesSince) return "AI replies were off.";
+    if (conversation.botPaused) return "The bot is paused in this chat.";
+  }
+  if (!conversation.lastInboundAt || Date.now() - conversation.lastInboundAt.getTime() >= CHAT.windowMs) {
+    return "The 24-hour window for replies is closed.";
+  }
+  if (!message.text?.trim()) return "The message is empty.";
+  if (byteLength(message.text) > MAX_DM_BYTES) return `The message is longer than ${MAX_DM_BYTES} bytes.`;
+  return null;
+}
+
+async function markMessageSent(id: string, igId: string | null): Promise<void> {
+  await db().$transaction(async (tx) => {
+    const message = await tx.message.update({
+      where: { id },
+      data: { status: "SENT", error: null, igMessageId: igId && messageKey(igId) },
+    });
+    await tx.conversation.updateMany({
+      where: {
+        id: message.conversationId,
+        OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: message.sentAt } }],
+      },
+      data: { lastMessageAt: message.sentAt, lastMessagePreview: message.text?.slice(0, 120) },
+    });
+  });
+}
+
+async function markMessageUnknown(id: string, attemptAt: Date, isRetry: boolean): Promise<"UNKNOWN"> {
+  await db().$transaction(async (tx) => {
+    const { count } = await tx.message.updateMany({
+      where: { id, status: "SENDING" },
+      data: { status: "UNKNOWN", error: "No clear answer from Instagram. Checking whether it was sent." },
+    });
+    if (count === 0) return;
+    const payload: ChatReconcileJob = { messageId: id, attemptAt: attemptAt.toISOString(), isRetry };
+    await enqueue(
+      {
+        type: "message.reconcile",
+        payload,
+        dedupeKey: `reconcile:message:${id}:${isRetry ? 2 : 1}`,
+        runAt: secondsFromNow(RECONCILE_AFTER_SECONDS),
+        priority: 60,
+      },
+      tx,
+    );
+  });
+  return "UNKNOWN";
+}
+
+/** Like reconcileReply, for a chat message. */
+export async function reconcileMessage(job: ChatReconcileJob): Promise<void> {
+  const message = await db().message.findUnique({
+    where: { id: job.messageId },
+    include: { conversation: { include: { contact: { include: { account: true } } } } },
+  });
+  if (!message || message.status !== "UNKNOWN") return;
+  const { contact } = message.conversation;
+  const { account } = contact;
+  const since = Date.parse(job.attemptAt) - 60_000;
+
+  let list: InstagramMessage[] | null = null;
+  try {
+    list = await clientFor(account).listRecentMessages(account.igUserId, contact.igsid);
+  } catch (error) {
+    if (!(error instanceof InstagramError)) throw error;
+    if (error.kind === "rate_limited") throw new RescheduleJob(await pauseForRateLimit(account.id, error));
+    if (error.kind === "unknown") throw error; // The job tries again later.
+    if (error.kind === "invalid_token") await markTokenInvalid(account.id);
+  }
+  const match = list?.find(
+    (item) => item.fromId === account.igUserId && item.text === message.text && item.at.getTime() >= since,
+  );
+  if (match) {
+    await markMessageSent(message.id, match.id);
+    return;
+  }
+
+  // Send again only if it is clearly missing and still the latest thing we would say.
+  const newerReply = await db().message.count({
+    where: { conversationId: message.conversationId, sender: { not: "CUSTOMER" }, createdAt: { gt: message.createdAt } },
+  });
+  if (list && !job.isRetry && newerReply === 0) {
+    const { count } = await db().message.updateMany({
+      where: { id: message.id, status: "UNKNOWN" },
+      data: { status: "PENDING" },
+    });
+    if (count === 1) {
+      await enqueue({
+        type: "message.send",
+        payload: { messageId: message.id, isRetry: true },
+        dedupeKey: `message.send:${message.id}:retry`,
+        priority: 40,
+      });
+    }
+    return;
+  }
+  await db().$transaction([
+    db().message.updateMany({ where: { id: message.id, status: "UNKNOWN" }, data: { error: NOT_CONFIRMED } }),
+    db().conversation.update({ where: { id: message.conversationId }, data: { needsAttention: true } }),
+  ]);
 }

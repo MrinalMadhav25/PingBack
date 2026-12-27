@@ -2,10 +2,9 @@ import { after } from "next/server";
 import { normalizeWebhook } from "@/lib/instagram/normalize";
 import { redactPayload } from "@/lib/instagram/redact";
 import { isValidSignature, isValidVerifyToken } from "@/lib/instagram/signature";
-import { runJobs } from "@/lib/jobs/runner";
+import { REPLY_LOOK_AHEAD_MS, runJobs } from "@/lib/jobs/runner";
 import { ingestEvents } from "@/lib/services/ingest";
 
-// Comments are saved and answered. Phase 3 adds messages, which are only logged until then.
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
@@ -49,7 +48,7 @@ export async function POST(request: Request) {
   try {
     const added = await ingestEvents(normalizeWebhook(payload), "WEBHOOK");
     // Meta wants a fast answer, so the work runs after it. The tick picks up anything left over.
-    if (added > 0) after(() => runJobs().then(() => {}, logRunError));
+    if (added > 0) after(() => runJobs({ lookAheadMs: REPLY_LOOK_AHEAD_MS }).then(() => {}, logRunError));
   } catch (error) {
     // Not saved. An error status makes Meta deliver the event again.
     console.error("webhook: not saved", error instanceof Error ? error.message : "unknown");

@@ -16,14 +16,14 @@ const commentIds: string[] = [];
 const newId = () => `99${Date.now()}${randomInt(100_000, 999_999)}`;
 const HOUR = 3_600_000;
 
-type Failure = (target: "public" | "dm") => InstagramError | undefined;
+type Failure = (target: string) => InstagramError | undefined;
 const failures = new Map<string, Failure>();
-mockInstagram.beforeReply = ({ commentId, target }) => {
-  const error = failures.get(commentId)?.(target);
+mockInstagram.beforeReply = ({ to, target }) => {
+  const error = failures.get(to)?.(target);
   if (error) throw error;
 };
 const sentFor = (commentId: string) =>
-  mockInstagram.sent.filter((reply) => reply.commentId === commentId).map((reply) => reply.target).sort();
+  mockInstagram.sent.filter((reply) => reply.to === commentId).map((reply) => reply.target).sort();
 
 async function setup({ activatedAt = new Date(Date.now() - HOUR), botEnabled = true } = {}) {
   const account = await db().instagramAccount.create({
@@ -161,7 +161,9 @@ describe.concurrent("comment to reply and DM", () => {
       if (target === "public") {
         mockInstagram.replies.set(commentId, [{ ...reply, text: "See DM", username: null, parentId: null }]);
       } else {
-        mockInstagram.messages.set(event.fromId!, [{ ...reply, text: "Our prices" }]);
+        mockInstagram.messages.set(event.fromId!, [
+          { ...reply, text: "Our prices", fromUsername: null, kind: "TEXT", attachmentUrl: null },
+        ]);
       }
       return new InstagramError("unknown", "Timeout");
     });

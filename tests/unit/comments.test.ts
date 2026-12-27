@@ -116,8 +116,8 @@ describe("webhook payloads", () => {
     ]);
   });
 
-  it("skips messages, odd items, and other payloads", () => {
-    expect(normalizeWebhook(dmText)).toEqual([]);
+  it("skips echoes, odd items, and other payloads", () => {
+    expect(normalizeWebhook(dmEcho)).toEqual([]);
     expect(normalizeWebhook({ object: "page", entry: [] })).toEqual([]);
     expect(normalizeWebhook(null)).toEqual([]);
     const mixed = structuredClone(comment) as { entry: { changes: unknown[] }[] };

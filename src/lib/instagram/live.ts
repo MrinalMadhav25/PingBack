@@ -2,6 +2,7 @@ import "server-only";
 import { InstagramError, toInstagramError } from "@/lib/instagram/errors";
 import type {
   InstagramAccountRef,
+  InstagramChat,
   InstagramClient,
   InstagramComment,
   InstagramMediaItem,
@@ -36,10 +37,34 @@ type RawComment = {
   parent_id?: string;
 };
 type Page<T> = { data?: T[]; paging?: { next?: string; cursors?: { after?: string } } };
-type RawChat = {
-  participants?: { data?: { id: string }[] };
-  messages?: { data?: { id: string; message?: string; created_time: string; from?: { id?: string } }[] };
+type RawAttachment = { image_data?: { url?: string }; video_data?: { url?: string }; file_url?: string };
+type RawMessage = {
+  id: string;
+  message?: string;
+  created_time: string;
+  from?: { id?: string; username?: string };
+  attachments?: { data?: RawAttachment[] };
 };
+type RawChat = {
+  updated_time?: string;
+  participants?: { data?: { id: string }[] };
+  messages?: { data?: RawMessage[] };
+};
+
+function toMessage(raw: RawMessage): InstagramMessage {
+  const attachment = raw.attachments?.data?.[0];
+  const url = attachment?.image_data?.url ?? attachment?.video_data?.url ?? attachment?.file_url ?? null;
+  const attachmentKind = attachment?.image_data ? "IMAGE" : attachment?.video_data ? "VIDEO" : "UNSUPPORTED";
+  return {
+    id: raw.id,
+    text: raw.message ?? "",
+    at: new Date(raw.created_time),
+    fromId: raw.from?.id ?? null,
+    fromUsername: raw.from?.username ?? null,
+    kind: raw.message ? "TEXT" : attachmentKind,
+    attachmentUrl: url,
+  };
+}
 
 function toMedia(raw: RawMedia): InstagramMediaItem {
   const isVideo = raw.media_type === "VIDEO";
@@ -165,20 +190,35 @@ export class LiveInstagramClient implements InstagramClient {
   }
 
   async listRecentMessages(accountId: string, userId: string): Promise<InstagramMessage[] | null> {
-    // The user_id filter of this call is ignored by Instagram, so match the participants here.
+    // The user_id filter of this call is ignored by Instagram, so match the participants here (D42).
+    const chats = await this.listChats(accountId);
+    return chats.find((chat) => chat.participantIds.includes(userId))?.messages ?? null;
+  }
+
+  async listChats(accountId: string): Promise<InstagramChat[]> {
     const body = await this.call<Page<RawChat>>("GET", `${accountId}/conversations`, {
       platform: "instagram",
-      fields: "participants,messages.limit(10){id,message,from,created_time}",
+      fields: "updated_time,participants,messages.limit(10){id,message,from,created_time,attachments}",
       limit: 10,
     });
-    const chat = body.data?.find((item) => item.participants?.data?.some((person) => person.id === userId));
-    if (!chat) return null;
-    return (chat.messages?.data ?? []).map((message) => ({
-      id: message.id,
-      text: message.message ?? "",
-      at: new Date(message.created_time),
-      fromId: message.from?.id ?? null,
+    return (body.data ?? []).map((chat) => ({
+      updatedAt: new Date(chat.updated_time ?? 0),
+      participantIds: (chat.participants?.data ?? []).map((person) => person.id),
+      messages: (chat.messages?.data ?? []).map(toMessage),
     }));
+  }
+
+  async sendMessage(accountId: string, userId: string, text: string): Promise<string | null> {
+    const body = await this.call<{ message_id?: string }>("POST", `${accountId}/messages`, {
+      recipient: { id: userId },
+      message: { text },
+    });
+    return body.message_id ?? null;
+  }
+
+  async getProfile(userId: string) {
+    const body = await this.call<{ username?: string; name?: string }>("GET", userId, { fields: "username,name" });
+    return { username: body.username ?? null, name: body.name ?? null };
   }
 
   private async call<T>(method: "GET" | "POST", path: string, params: Params = {}): Promise<T> {

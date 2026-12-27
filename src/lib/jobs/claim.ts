@@ -27,6 +27,16 @@ export async function claimJobs(types: string[], limit: number): Promise<Job[]> 
   });
 }
 
+/** When the next job of these types starts, if that is within the given time. */
+export async function nextRunAt(types: string[], withinMs: number): Promise<Date | null> {
+  const next = await db().job.findFirst({
+    where: { status: "QUEUED", type: { in: types }, runAt: { lte: new Date(Date.now() + withinMs) } },
+    orderBy: { runAt: "asc" },
+    select: { runAt: true },
+  });
+  return next?.runAt ?? null;
+}
+
 // Each update needs the lock token, so a worker that lost its lock cannot change the job.
 function ownedBy(job: Job) {
   return { id: job.id, status: "RUNNING" as const, lockToken: job.lockToken };
@@ -47,7 +57,11 @@ export async function rescheduleJob(job: Job, runAt: Date): Promise<void> {
   });
 }
 
-export async function failJob(job: Job, message: string, permanent = false): Promise<void> {
+export async function failJob(
+  job: Job,
+  message: string,
+  { permanent = false, delayMs = backoffMs(job.attempts) }: { permanent?: boolean; delayMs?: number } = {},
+): Promise<void> {
   const lastError = message.slice(0, 500);
   const isFinal = permanent || job.attempts >= job.maxAttempts;
   await db().job.updateMany({
@@ -56,7 +70,7 @@ export async function failJob(job: Job, message: string, permanent = false): Pro
       ? { status: "FAILED", finishedAt: new Date(), lockedAt: null, lockToken: null, lastError }
       : {
           status: "QUEUED",
-          runAt: new Date(Date.now() + backoffMs(job.attempts)),
+          runAt: new Date(Date.now() + delayMs),
           lockedAt: null,
           lockToken: null,
           lastError,

@@ -9,6 +9,22 @@ export function formatIst(value: Date | string): string {
   return istDateTime.format(new Date(value));
 }
 
+const istFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  weekday: "long",
+  hour: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Date as YYYY-MM-DD, weekday, and hour in India. */
+export function istParts(value: Date): { date: string; weekday: string; hour: number } {
+  const parts = Object.fromEntries(istFormat.formatToParts(value).map((part) => [part.type, part.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, weekday: parts.weekday, hour: Number(parts.hour) };
+}
+
 export function secondsFromNow(seconds: number, now = new Date()): Date {
   return new Date(now.getTime() + seconds * 1000);
 }

@@ -151,6 +151,7 @@ model InstagramAccount {
   tokenCheckError    String?
   botEnabled         Boolean          @default(true) // false = complete pause
   botDisabledAt      DateTime?
+  aiRepliesSince     DateTime? // AI answers DMs sent after this. null = off
   alertsEnabled      Boolean          @default(true) // email alerts
   connectedAt        DateTime         @default(now()) // ignore anything older
   commentPollEnabled Boolean          @default(true)
