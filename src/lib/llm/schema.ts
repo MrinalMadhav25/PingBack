@@ -16,11 +16,15 @@ export const INTENTS = [
   "other",
 ] as const;
 
+/** Where the chat stands after the customer's latest message. Code decides when to end it. */
+export const CHAT_STATES = ["continue", "finished", "off_topic", "going_in_circles", "abusive"] as const;
+
 /** Phase 4 adds the lead fields. */
 export const botOutput = z.object({
   reply: z.string().trim().min(1).max(600),
   language: z.enum(["en", "hi", "hinglish"]),
   intent: z.enum(INTENTS),
+  chatState: z.enum(CHAT_STATES),
   unsure: z.boolean(),
   needsHuman: z.boolean(),
   reason: z.string().transform((text) => text.slice(0, 200)),

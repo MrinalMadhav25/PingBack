@@ -85,6 +85,15 @@ enum PauseReason {
   BOT_ERROR
 }
 
+/// Why the AI ended a chat. FINISHED reopens on a new question.
+enum ChatEndReason {
+  FINISHED
+  OFF_TOPIC
+  STUCK
+  LIMIT
+  ABUSIVE
+}
+
 enum LeadStatus {
   NEW
   ENGAGED
@@ -297,6 +306,8 @@ model Conversation {
   botPaused          Boolean      @default(false)
   pauseReason        PauseReason?
   pausedAt           DateTime?
+  aiEndedAt          DateTime? // the AI said goodbye and stays quiet
+  aiEndReason        ChatEndReason?
   needsAttention     Boolean      @default(false)
   unsureCount        Int          @default(0)
   unreadCount        Int          @default(0)

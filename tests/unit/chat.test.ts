@@ -8,7 +8,7 @@ import { buildSystemPrompt } from "@/lib/llm/prompt";
 import { toLlmError } from "@/lib/llm/gemini";
 import { LlmError, type LlmProvider, type Turn } from "@/lib/llm/types";
 import { writeReply } from "@/lib/llm/write-reply";
-import { detectLanguage, mergeTurns } from "@/lib/services/conversations";
+import { asksToRestart, detectLanguage, endReason, mergeTurns } from "@/lib/services/conversations";
 import { byteLength } from "@/lib/text";
 import dmEcho from "../fixtures/webhooks/dm-echo.json";
 import dmText from "../fixtures/webhooks/dm-text.json";
@@ -202,11 +202,29 @@ describe("message webhooks", () => {
 
 describe("chat helpers", () => {
   it.each([
+    ["continue", 5, false, null],
+    ["finished", 0, false, "FINISHED"],
+    ["finished", 0, true, null],
+    ["off_topic", 0, false, null],
+    ["off_topic", 1, false, "OFF_TOPIC"],
+    ["going_in_circles", 1, false, "STUCK"],
+    ["going_in_circles", 1, true, null],
+    ["abusive", 0, true, "ABUSIVE"],
+  ] as const)("%s after %i useless turns, human %s: %s", (chatState, before, needsHuman, reason) =>
+    expect(endReason({ chatState, needsHuman }, before)).toBe(reason),
+  );
+
+  it.each([
     ["क्या आप सोमवार को खुले हैं?", "hi"],
     ["Red velvet ka price kya hai", "hinglish"],
     ["Do you deliver to Andheri?", "en"],
     ["", "en"],
   ])("%s is %s", (text, language) => expect(detectLanguage(text)).toBe(language));
+
+  it("knows when a customer wants to restart", () => {
+    for (const text of ["START", "start", " Start! ", "restart"]) expect(asksToRestart(text)).toBe(true);
+    for (const text of ["When can I start?", "starter", "", null]) expect(asksToRestart(text)).toBe(false);
+  });
 
   it("joins messages that follow each other", () => {
     const customer = (text: string) => ({ role: "customer" as const, text });

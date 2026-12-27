@@ -41,7 +41,7 @@ export const allowedPercents = [50];
 export type Language = "en" | "hi" | "hinglish";
 
 /** Sent without the AI. */
-export const fixedTexts: Record<"fallback" | "textOnly", Record<Language, string>> = {
+export const fixedTexts: Record<"fallback" | "textOnly" | "endAbusive" | "endUseless" | "endLimit", Record<Language, string>> = {
   fallback: {
     en: "Thanks for your message! Let me check this with our team and get back to you here.",
     hi: "आपके मैसेज के लिए धन्यवाद! मैं हमारी टीम से पूछकर आपको यहीं बताती हूँ।",
@@ -51,6 +51,21 @@ export const fixedTexts: Record<"fallback" | "textOnly", Record<Language, string
     en: "Sorry, I can only read text here. Could you type it for me?",
     hi: "माफ़ कीजिए, मैं यहाँ सिर्फ़ टेक्स्ट पढ़ सकती हूँ। क्या आप लिखकर बता सकते हैं?",
     hinglish: "Sorry, main yahan sirf text padh sakti hoon. Kya aap type karke bata sakte hain?",
+  },
+  endAbusive: {
+    en: "I am ending this chat here because of the language used. You can write to us again after 24 hours.",
+    hi: "इस तरह की भाषा के कारण मैं यह बातचीत यहीं समाप्त कर रही हूँ। आप 24 घंटे बाद हमें फिर से लिख सकते हैं।",
+    hinglish: "Is tarah ki language ki wajah se main yeh chat yahin khatam kar rahi hoon. Aap 24 ghante baad humein phir se likh sakte hain.",
+  },
+  endUseless: {
+    en: "I can only help with our cakes and orders, so I will stop here for now. To continue, just send START.",
+    hi: "मैं सिर्फ़ हमारे केक और ऑर्डर में मदद कर सकती हूँ, इसलिए अभी यहीं रुकती हूँ। आगे बात करने के लिए START लिखकर भेजें।",
+    hinglish: "Main sirf hamare cakes aur orders mein help kar sakti hoon, isliye abhi yahin rukti hoon. Aage baat karne ke liye START bhejein.",
+  },
+  endLimit: {
+    en: "We have chatted a lot today, so I will stop here for now. Please write to us again tomorrow.",
+    hi: "आज हमारी काफ़ी बातचीत हो गई है, इसलिए मैं अभी यहीं रुकती हूँ। कृपया कल फिर से लिखें।",
+    hinglish: "Aaj hamari kaafi baat ho gayi hai, isliye main abhi yahin rukti hoon. Please kal phir se likhein.",
   },
 };
 

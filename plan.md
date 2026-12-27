@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is built and passes all local tests. It still needs the production migration and FAQ seed, the Gemini variables in Vercel, and a real chat.
+**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies for a non-tester account and chats by polling only are not tested yet. Chat endings (D47) are built and need the production migration. Next is Phase 4.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -113,6 +113,8 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D44 | Starting FAQs are added with `npx prisma db seed`, which never changes an existing FAQ. Run it once for each database | FAQs become editable in the dashboard later, so a rerun must not undo edits | Seeding in a migration |
 | D45 | Until Phases 4 and 5: `needsHuman`, an unsure answer, or a fallback only sets `needsAttention`, and echoes from the Instagram app are ignored. The lead fields join the AI output in Phase 4 | A chat must not be paused before the dashboard can resume it | Pausing now |
 | D46 | The Activity list hides PingBack's own replies (`IGNORED_OWN`). They are still saved | They only repeat what each item already shows | Showing them |
+| D47 | The AI ends chats (owner's request, 2026-12-27). It reports a `chatState`, and code decides. `finished`: one goodbye, then quiet until the customer asks something new. `abusive`: a fixed closing line at once. `off_topic` or `going_in_circles`: closed at the second in a row. 30 AI replies in 24 hours: closed without asking the AI. Stored in `Conversation.aiEndedAt` and `aiEndReason`, apart from the human takeover pause. All but `finished` set `needsAttention` | Useless chats annoy people and use up free Gemini requests. A complaint is never treated as abuse, and a chat that waits for a person is not closed as finished | Reusing `botPaused`, which needs a person to resume |
+| D48 | Customers can always restart: a new question after `finished`, START after off-topic or going in circles, and any message after 24 hours in every case. Turning AI replies off and on reopens all chats | A real customer must never be locked out for good | Only the owner can reopen |
 
 ---
 
@@ -646,6 +648,8 @@ model Conversation {
   botPaused          Boolean      @default(false)
   pauseReason        PauseReason?
   pausedAt           DateTime?
+  aiEndedAt          DateTime? // the AI said goodbye and stays quiet (D47)
+  aiEndReason        ChatEndReason? // FINISHED, OFF_TOPIC, STUCK, LIMIT, ABUSIVE
   needsAttention     Boolean      @default(false)
   unsureCount        Int          @default(0)
   unreadCount        Int          @default(0)
@@ -1304,6 +1308,7 @@ const BotOutput = z.object({
     budget: z.string().nullable(), fulfilment: z.enum(["delivery", "pickup"]).nullable(),
     preferredContactTime: z.string().nullable(), notes: z.string().nullable(),
   }), // generated from lead-fields.ts in code
+  chatState: z.enum(["continue", "finished", "off_topic", "going_in_circles", "abusive"]), // D47
   unsure: z.boolean(),
   needsHuman: z.boolean(),
   reason: z.string().max(200),

@@ -36,7 +36,7 @@ export function BotSwitches({ botEnabled, aiReplies, aiModel, onChanged }: Props
             </p>
             <p className="text-muted">
               {aiModel
-                ? `Uses ${aiModel}. Anyone who sends a DM gets an answer, but only to messages sent after you turn it on.`
+                ? `Uses ${aiModel}. Anyone who sends a DM gets an answer, but only to messages sent after you turn it on. The AI ends chats that are finished, abusive, or going nowhere. Turning this off and on reopens them all.`
                 : "Not set up yet. Add LLM_PROVIDER, GEMINI_API_KEY, and GEMINI_MODEL, then deploy again."}
             </p>
           </div>

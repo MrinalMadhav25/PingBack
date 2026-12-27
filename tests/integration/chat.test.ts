@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { fixedTexts } from "@/config/business";
+import { CHAT } from "@/config/limits";
 import { encryptSecret } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import { InstagramError } from "@/lib/instagram/errors";
@@ -89,7 +90,13 @@ async function setup(change: { aiRepliesSince?: Date | null } = {}) {
   const runAll = async (type: string) => {
     for (const job of await jobs(type)) await handlers[job.type](job);
   };
-  return { account, customer, message, receive, chat, jobs, runAll };
+  /** Receives one message and answers it. */
+  const say = async (text: string) => {
+    await receive(message(text));
+    const newest = (await jobs("conversation.reply")).at(-1)!;
+    await handlers[newest.type](newest);
+  };
+  return { account, customer, message, receive, chat, jobs, runAll, say };
 }
 
 afterAll(async () => {
@@ -224,6 +231,85 @@ describe.concurrent("chat replies", () => {
     expect(scripts.get(t.customer)?.calls).toBe(2);
     expect(sentTo(t.customer)).toEqual([fixedTexts.fallback.en]);
     expect(await t.chat()).toMatchObject({ needsAttention: true });
+  });
+
+  it("says goodbye once, stays quiet for thanks, and answers a new question", async () => {
+    const t = await setup();
+    const states = ["finished", "finished", "continue"];
+    scripts.set(t.customer, { calls: 0, run: (_text, call) => answer(`Reply ${call}`, { chatState: states[call - 1] }) });
+    await t.say("perfect, thanks");
+    expect(await t.chat()).toMatchObject({ aiEndReason: "FINISHED", needsAttention: false });
+    await t.say("ok");
+    expect(sentTo(t.customer)).toEqual(["Reply 1"]);
+    await t.say("do you have brownies?");
+    expect(sentTo(t.customer)).toEqual(["Reply 1", "Reply 3"]);
+    expect(await t.chat()).toMatchObject({ aiEndedAt: null, aiEndReason: null });
+  });
+
+  it("ends an abusive chat at once, for a day or until AI replies are turned on again", async () => {
+    const t = await setup();
+    scripts.set(t.customer, {
+      calls: 0,
+      run: (_text, call) => answer("Hello again", { chatState: call === 1 ? "abusive" : "continue" }),
+    });
+    await t.say("rude words");
+    expect(sentTo(t.customer)).toEqual([fixedTexts.endAbusive.en]);
+    expect(await t.chat()).toMatchObject({ aiEndReason: "ABUSIVE", needsAttention: true });
+    // START does not help here, and the AI is not even asked. (The customer ID is left out of this one.)
+    await t.receive(t.message(null, { text: "START" }));
+    await t.runAll("conversation.reply");
+    expect(sentTo(t.customer)).toHaveLength(1);
+    expect(scripts.get(t.customer)?.calls).toBe(1);
+    await db().instagramAccount.update({ where: { id: t.account.id }, data: { aiRepliesSince: new Date() } });
+    await t.say("price please");
+    expect(sentTo(t.customer)).toEqual([fixedTexts.endAbusive.en, "Hello again"]);
+    const { id } = await t.chat();
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * HOUR);
+    await db().instagramAccount.update({ where: { id: t.account.id }, data: { aiRepliesSince: hoursAgo(48) } });
+    const end = (at: Date) => db().conversation.update({ where: { id }, data: { aiEndReason: "ABUSIVE", aiEndedAt: at } });
+    await end(hoursAgo(23));
+    await t.say("hello?");
+    expect(sentTo(t.customer)).toHaveLength(2);
+    await end(hoursAgo(25));
+    await t.say("hello?");
+    expect(sentTo(t.customer)).toHaveLength(3);
+  });
+
+  it("warns once about off-topic messages, then ends the chat until the customer sends START", async () => {
+    const t = await setup();
+    scripts.set(t.customer, {
+      calls: 0,
+      run: (_text, call) => answer(`Reply ${call}`, { chatState: call <= 2 ? "off_topic" : "continue" }),
+    });
+    await t.say("who won the match?");
+    await t.say("write me a poem");
+    await t.say("why so quiet?");
+    expect(sentTo(t.customer)).toEqual(["Reply 1", fixedTexts.endUseless.en]);
+    expect(await t.chat()).toMatchObject({ aiEndReason: "OFF_TOPIC", needsAttention: true });
+    await t.receive(t.message(null, { text: "Start!" }));
+    await t.runAll("conversation.reply");
+    expect(sentTo(t.customer).slice(2)).toEqual(["Reply 3"]);
+    expect(await t.chat()).toMatchObject({ aiEndedAt: null });
+  });
+
+  it("ends a chat at the daily reply limit without asking the AI", async () => {
+    const t = await setup();
+    scripts.set(t.customer, { calls: 0, run: () => answer("Never sent") });
+    await t.receive(t.message("hello"));
+    const { id } = await t.chat();
+    await db().message.createMany({
+      data: Array.from({ length: CHAT.maxRepliesPerDay }, () => ({
+        conversationId: id,
+        sender: "BOT" as const,
+        text: "Earlier",
+        sentAt: new Date(),
+      })),
+    });
+    await t.runAll("conversation.reply");
+    await t.say("START");
+    expect(sentTo(t.customer)).toEqual([fixedTexts.endLimit.en]);
+    expect(scripts.get(t.customer)?.calls).toBe(0);
+    expect(await t.chat()).toMatchObject({ aiEndReason: "LIMIT" });
   });
 
   it("waits when Gemini is busy, and uses the fallback on the last try", async () => {

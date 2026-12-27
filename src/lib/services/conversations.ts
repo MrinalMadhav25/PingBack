@@ -2,12 +2,13 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { fixedTexts, type Language } from "@/config/business";
 import { CHAT, MAX_DM_BYTES } from "@/config/limits";
-import type { Job, Message, MessageKind, MessagePurpose, Prisma } from "@/generated/prisma/client";
+import type { ChatEndReason, Conversation, Job, Message, MessageKind, MessagePurpose, Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { InstagramError } from "@/lib/instagram/errors";
 import type { MessageEventData, ReactionEventData } from "@/lib/instagram/normalize";
 import { enqueue } from "@/lib/jobs/enqueue";
 import { RescheduleJob, RetryJob } from "@/lib/jobs/types";
+import type { BotOutput } from "@/lib/llm/schema";
 import { LlmError, type Turn } from "@/lib/llm/types";
 import { writeReply } from "@/lib/llm/write-reply";
 import { clientFor } from "@/lib/services/accounts";
@@ -195,20 +196,75 @@ async function answer(job: Pick<Job, "attempts" | "maxAttempts">, { conversation
   const dedupeKey = `reply:${conversationId}:${newest.id}`;
   let draft = await db().message.findUnique({ where: { dedupeKey } });
   if (!draft) {
-    const text = await writeText(job, conversationId, waiting);
+    let ended = activeEnd(conversation, account.aiRepliesSince);
+    if ((ended === "OFF_TOPIC" || ended === "STUCK") && waiting.some(({ text }) => asksToRestart(text))) ended = null;
+    // The AI still reads messages after a goodbye, because the customer may ask something new.
+    const text = ended && ended !== "FINISHED" ? null : await writeText(job, conversationId, waiting, account.aiRepliesSince, ended);
     // Messages may have arrived while the AI was writing. Then one reply should cover them all.
     const now = await loadWaiting(conversationId, account.aiRepliesSince);
     if (!now.some((message) => message.id === newest.id)) return;
     if (shouldLeaveToNewerJob(now, newest.id)) return;
+    if (!text) return markHandled(conversationId, newest);
     draft = await saveDraft(conversationId, dedupeKey, text);
   }
 
   const status = await sendMessage(draft.id);
   if (status === "PENDING" || status === "SENDING") return;
+  await markHandled(conversationId, newest);
+}
+
+async function markHandled(conversationId: string, newest: Message): Promise<void> {
   await db().conversation.updateMany({
     where: { id: conversationId, OR: [{ handledThroughAt: null }, { handledThroughAt: { lt: newest.createdAt } }] },
     data: { handledThroughAt: newest.createdAt },
   });
+}
+
+/** Why the AI stays quiet in this chat, or null when the chat is open. Turning AI replies on again reopens it. */
+export function activeEnd(
+  { aiEndedAt, aiEndReason }: Pick<Conversation, "aiEndedAt" | "aiEndReason">,
+  aiRepliesSince: Date,
+): ChatEndReason | null {
+  if (!aiEndedAt || aiEndedAt < aiRepliesSince) return null;
+  return Date.now() - aiEndedAt.getTime() < CHAT.endedForMs ? aiEndReason : null;
+}
+
+/** The closing text tells the customer to send START. */
+export const asksToRestart = (text: string | null) => /^\W*(?:re)?start\W*$/i.test(text ?? "");
+
+/** Decides from the AI's reading of the chat whether this reply is the last one. */
+export function endReason(
+  output: Pick<BotOutput, "chatState" | "needsHuman">,
+  uselessTurnsBefore: number,
+): ChatEndReason | null {
+  const { chatState, needsHuman } = output;
+  if (chatState === "abusive") return "ABUSIVE";
+  if (needsHuman) return null; // The customer is waiting for a person.
+  if (chatState === "finished") return "FINISHED";
+  if (!isUseless(chatState) || uselessTurnsBefore + 1 < CHAT.uselessTurnsInARow) return null;
+  return chatState === "off_topic" ? "OFF_TOPIC" : "STUCK";
+}
+
+const isUseless = (state: unknown) => state === "off_topic" || state === "going_in_circles";
+
+/** The AI's replies in the last 24 hours, and how many useless turns came last in a row. */
+async function loadReplyStats(conversationId: string, aiRepliesSince: Date) {
+  const dayAgo = new Date(Date.now() - 24 * 3_600_000);
+  const replies = await db().message.findMany({
+    where: {
+      conversationId,
+      sender: "BOT",
+      purpose: { in: ["CHAT", "FALLBACK"] },
+      status: { in: ["SENT", "UNKNOWN"] },
+      createdAt: { gte: aiRepliesSince > dayAgo ? aiRepliesSince : dayAgo },
+    },
+    orderBy: { createdAt: "desc" },
+    take: CHAT.maxRepliesPerDay,
+    select: { llmMeta: true },
+  });
+  const states = replies.map(({ llmMeta }) => llmMeta as { chatState?: string; ended?: string } | null);
+  const firstOther = states.findIndex((meta) => !isUseless(meta?.chatState) || Boolean(meta?.ended));
+  return { replies: replies.length, uselessTurns: firstOther === -1 ? states.length : firstOther };
 }
 
 /** Customer messages without an answer, oldest first. */
@@ -239,21 +295,35 @@ type Draft = {
   text: string;
   purpose: MessagePurpose;
   needsAttention: boolean;
+  ended: ChatEndReason | null;
   meta: Prisma.InputJsonObject;
 };
 
+/** Returns null when a finished chat needs no further answer. */
 async function writeText(
   job: Pick<Job, "attempts" | "maxAttempts">,
   conversationId: string,
   waiting: Message[],
-): Promise<Draft> {
+  aiRepliesSince: Date,
+  ended: ChatEndReason | null,
+): Promise<Draft | null> {
   const language = await guessLanguage(conversationId, waiting);
   const fixed = (kind: keyof typeof fixedTexts, needsAttention: boolean, reason: string): Draft => ({
     text: fixedTexts[kind][language],
     purpose: kind === "fallback" ? "FALLBACK" : "CHAT",
     needsAttention,
+    ended: null,
     meta: { language, reason },
   });
+  const closing = (reason: Exclude<ChatEndReason, "FINISHED">, inLanguage: Language, meta: Prisma.InputJsonObject): Draft => ({
+    text: fixedTexts[reason === "ABUSIVE" ? "endAbusive" : reason === "LIMIT" ? "endLimit" : "endUseless"][inLanguage],
+    purpose: "CHAT",
+    needsAttention: true,
+    ended: reason,
+    meta: { ...meta, ended: reason },
+  });
+  const stats = await loadReplyStats(conversationId, aiRepliesSince);
+  if (stats.replies >= CHAT.maxRepliesPerDay) return closing("LIMIT", language, { language, reason: "Daily reply limit" });
   if (waiting.every((message) => !message.text)) return fixed("textOnly", false, "No text to answer");
 
   try {
@@ -264,11 +334,16 @@ async function writeText(
       return fixed("fallback", true, written.problem);
     }
     const { reply, ...rest } = written.output;
+    const end = endReason(rest, stats.uselessTurns);
+    if (end === "FINISHED" && ended === "FINISHED") return null; // Goodbye was already said.
+    const meta = { ...rest, model: written.model, latencyMs: written.latencyMs };
+    if (end && end !== "FINISHED") return closing(end, rest.language, meta);
     return {
       text: reply,
       purpose: "CHAT",
       needsAttention: rest.needsHuman || rest.unsure,
-      meta: { ...rest, model: written.model, latencyMs: written.latencyMs },
+      ended: end,
+      meta: end ? { ...meta, ended: end } : meta,
     };
   } catch (error) {
     if (!(error instanceof LlmError)) throw error;
@@ -287,9 +362,14 @@ async function saveDraft(conversationId: string, dedupeKey: string, draft: Draft
       where: { conversationId, sender: "BOT", purpose: { in: ["CHAT", "FALLBACK"] }, status: "PENDING" },
       data: { status: "SKIPPED", error: "Replaced by a newer reply." },
     });
-    if (draft.needsAttention) {
-      await tx.conversation.update({ where: { id: conversationId }, data: { needsAttention: true } });
-    }
+    await tx.conversation.update({
+      where: { id: conversationId },
+      data: {
+        aiEndedAt: draft.ended ? new Date() : null,
+        aiEndReason: draft.ended,
+        ...(draft.needsAttention && { needsAttention: true }),
+      },
+    });
     return tx.message.create({
       data: {
         conversationId,

@@ -13,6 +13,12 @@ export const CHAT = {
   groupSeconds: 8,
   /** Never keep the first message waiting longer than this. */
   maxGroupMs: 30_000,
+  /** The AI ends a chat at this many off-topic or repetitive turns in a row. */
+  uselessTurnsInARow: 2,
+  /** The AI ends a chat after this many replies in 24 hours. */
+  maxRepliesPerDay: 30,
+  /** After this time a new message reopens any ended chat. */
+  endedForMs: 24 * 3_600_000,
   leaseSeconds: 90,
   historyMessages: 20,
   historyChars: 6000,

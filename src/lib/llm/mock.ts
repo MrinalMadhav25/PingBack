@@ -23,6 +23,7 @@ export function defaultAnswer(text: string) {
     reply: isPrice ? "Red velvet is Rs 800 per half kg." : "Hi! How can I help you today?",
     language: "en",
     intent: isPrice ? "price_question" : "greeting",
+    chatState: "continue",
     unsure: false,
     needsHuman: false,
     reason: "mock",
