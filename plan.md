@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phase 0A in progress. Token, account, comment reading, and chat reading are proven on the real account with Unified Login. Still to do: GitHub, Vercel, and the send and publish probes. The repo holds an untouched Next.js 16.5.3 scaffold plus `scripts/probe/`.
+**Current status:** Phase 0A in progress. Proven on the real account with Unified Login: token, reading comments and chats, public reply, private reply. GitHub and Vercel are set up. **Open: an ordinary DM was rejected (U15).** Publish probes are not done yet. The repo holds an untouched Next.js 16.5.3 scaffold plus `scripts/probe/`.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -157,7 +157,7 @@ Source numbers refer to Appendix B.
 | U12 | Exact Gemini free limits for our project | AI Studio rate limit page | Change `GEMINI_MODEL` | Free tier, `gemini-3.5-flash-lite`: 15 requests a minute, 250K tokens a minute, 500 requests a day. Read from the owner's default project; the separate PingBack project should match. Other Flash models: 20 a day |
 | U13 | Permission names | Read the dashboard label | Use the dashboard's name | Unified Login: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`, `instagram_content_publish`, all granted |
 | U14 | Is there any fee for Instagram API use? None was found in Meta's docs | Check that the app dashboard never asks for payment | Stop and ask the owner | |
-| U15 | Do private replies and DMs send with Unified Login? Meta's Unified pages list messaging as supported, but give no separate DM or Conversations page | `04-reply-comment.mjs`, `07-send-dm.mjs` | Stop and see R1 | Reading chats works. Sending not tested yet |
+| U15 | Do private replies and DMs send with Unified Login? Meta's Unified pages list messaging as supported, but give no separate DM or Conversations page | `04-reply-comment.mjs`, `07-send-dm.mjs` | Stop and see R1 | Public and private replies: **yes** (2026-12-27). Ordinary DM: **failed**, error 10, subcode 2534022, "outside of allowed window", 22 minutes after the customer's DM and just after a private reply. Cause unknown. Retest after the customer replies |
 
 ### Open questions
 U15 must pass before Phase 1. U1 to U3 decide how fast the live demo feels.
@@ -174,8 +174,8 @@ Steps 3 to 9 were reported done by the owner on 2026-12-27. Only the Instagram p
 - [ ] In PowerShell run `node -v` (needs 22.12+ or 24+) and `git --version`. If Git is missing: `winget install --id Git.Git -e`, then reopen PowerShell.
 
 ### Step 2. GitHub
-- [ ] Sign in at github.com, choose **New repository**, name it `pingback`, and leave README, .gitignore, and licence unticked. Private is fine until submission.
-- [ ] In the project folder, **you** run (Claude never does):
+- [x] Sign in at github.com, choose **New repository**, name it `pingback`, and leave README, .gitignore, and licence unticked. Private is fine until submission.
+- [x] In the project folder, **you** run (Claude never does):
 ```powershell
 git init -b main
 git add .
@@ -230,9 +230,9 @@ git push -u origin main
 - [x] Open https://aistudio.google.com/rate-limit and note the limits for `gemini-3.5-flash-lite` under U12.
 
 ### Step 10. Vercel
-- [ ] Sign in at https://vercel.com with GitHub on the **Hobby** plan. Choose **Add New > Project**, import `pingback`, and deploy.
-- [ ] Open the production URL in a private window. If it asks for a Vercel login, set **Settings > Deployment Protection** to **Standard Protection**, which leaves production public.
-- [ ] Write the URL here: `https://________________.vercel.app`
+- [x] Sign in at https://vercel.com with GitHub on the **Hobby** plan. Choose **Add New > Project**, import `pingback`, and deploy.
+- [x] Open the production URL in a private window. If it asks for a Vercel login, set **Settings > Deployment Protection** to **Standard Protection**, which leaves production public.
+- [x] Production URL: `https://ping-back-six.vercel.app`
 
 ### Step 10b. Resend, for email alerts (needed by Day 6)
 - [ ] Sign up at https://resend.com with the email that should receive alerts. Stay on the **Free** plan and do not add a domain.
@@ -1595,7 +1595,7 @@ Remove-Item Env:PRISMA_ENV_FILE
 
 | ID | Risk | Likelihood | Fallback |
 |---|---|---|---|
-| R1 | Standard Access blocks sending, or hides comments or DMs of other accounts | Low to medium. Reading a tester's comment and DM works (2026-12-27); sending is not tested yet | Finish the send probes before Phase 1. If sending fails, stop and decide with the owner. Accounts without a role on the app are not covered |
+| R1 | Standard Access blocks sending, or hides comments or DMs of other accounts | Low to medium. Reading, public reply, and private reply work (2026-12-27); an ordinary DM does not yet (U15) | Finish the send probes before Phase 1. If sending fails, stop and decide with the owner. Accounts without a role on the app are not covered |
 | R2 | No webhooks at all | High for comments, medium for DMs | Polling is built in. Demo with 30 second polling and the kick |
 | R3 | Rate limit is based on impressions, and a new account has almost none | Medium | One call per idle poll, 300 s when idle, watch usage headers, post and view content from the customer account |
 | R4 | Gemini free limits are too low or change | Medium | Change `GEMINI_MODEL`, group messages, backoff, mock provider for development |
@@ -1636,14 +1636,14 @@ Tick tasks when done. A phase is finished only when its acceptance criteria are 
   - [x] `01-me.mjs`: account IDs and username
   - [ ] `02-publish-image.mjs <jpeg-url>`: container, status, publish, permalink
   - [x] `03-list-comments.mjs <media-id>`: comments with `from` and `username`
-  - [ ] `04-reply-comment.mjs <comment-id> <public|private> <text>`
+  - [x] `04-reply-comment.mjs <ig-id> <comment-id> <public|private> <text>`
   - [x] `05-list-conversations.mjs`: chats, latest messages, and IDs
   - [ ] `06-subscribe.mjs`: `POST /{ig-id}/subscribed_apps?subscribed_fields=comments,messages,message_echoes,message_reactions`
-  - [ ] `07-send-dm.mjs <igsid> <text>`
+  - [ ] `07-send-dm.mjs <ig-id> <igsid> <text>` (written, not passing yet)
   - [ ] `08-publish-other.mjs <reel|story|carousel> <urls...>`
   - [x] `09-quota.mjs`
 - [ ] Customer account sends a DM and comments on the published post. Run the scripts.
-- [ ] Deploy the current scaffold to Vercel.
+- [x] Deploy the current scaffold to Vercel.
 
 **Files:** `scripts/probe/*`, `plan.md`.
 
