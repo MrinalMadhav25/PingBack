@@ -14,7 +14,7 @@ import { messageKey } from "@/lib/instagram/message-key";
 import type { InstagramMessage } from "@/lib/instagram/types";
 import { enqueue } from "@/lib/jobs/enqueue";
 import { RescheduleJob } from "@/lib/jobs/types";
-import { clientFor, markTokenInvalid } from "@/lib/services/accounts";
+import { clientFor, stopIfRefused } from "@/lib/services/accounts";
 import { ensureContact } from "@/lib/services/contacts";
 import { byteLength } from "@/lib/text";
 import { secondsFromNow } from "@/lib/time";
@@ -138,7 +138,7 @@ async function handleSendError(
     });
     throw new RescheduleJob(until);
   }
-  if (error.kind === "invalid_token") await markTokenInvalid(account.id);
+  await stopIfRefused(account.id, error);
   await db().commentEvent.updateMany({ where: sending, data: patch(target, "FAILED", error.message.slice(0, 500)) });
 }
 
@@ -194,7 +194,7 @@ export async function reconcileReply(job: ReconcileJob): Promise<void> {
     if (!(error instanceof InstagramError)) throw error;
     if (error.kind === "rate_limited") throw new RescheduleJob(await pauseForRateLimit(account.id, error));
     if (error.kind === "unknown") throw error; // The job tries again later.
-    if (error.kind === "invalid_token") await markTokenInvalid(account.id);
+    await stopIfRefused(account.id, error);
     found = "cannot_tell";
   }
 
@@ -332,7 +332,7 @@ export async function sendMessage(messageId: string, isRetry = false): Promise<D
       });
       throw new RescheduleJob(until);
     }
-    if (error.kind === "invalid_token") await markTokenInvalid(account.id);
+    await stopIfRefused(account.id, error);
     await db().$transaction([
       db().message.updateMany({
         where: { id: messageId, status: "SENDING" },
@@ -446,7 +446,7 @@ export async function reconcileMessage(job: ChatReconcileJob): Promise<void> {
     if (!(error instanceof InstagramError)) throw error;
     if (error.kind === "rate_limited") throw new RescheduleJob(await pauseForRateLimit(account.id, error));
     if (error.kind === "unknown") throw error; // The job tries again later.
-    if (error.kind === "invalid_token") await markTokenInvalid(account.id);
+    await stopIfRefused(account.id, error);
   }
   const match = list?.find(
     (item) => item.fromId === account.igUserId && item.text === message.text && item.at.getTime() >= since,

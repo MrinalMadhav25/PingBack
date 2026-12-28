@@ -18,6 +18,13 @@ describe("error mapping", () => {
   });
 });
 
+it("recognises that Meta blocked the whole app", () => {
+  const error = { message: "API access blocked.", type: "OAuthException", code: 200, error_subcode: 5258005 };
+  expect(toInstagramError(400, { error }).kind).toBe("blocked");
+  expect(toInstagramError(400, { error: { ...error, error_subcode: undefined } }).kind).toBe("blocked");
+  expect(toInstagramError(400, { error: { message: "Permissions error", code: 200 } }).kind).toBe("rejected");
+});
+
 describe("live client", () => {
   const client = (reply: () => Promise<Response>) => {
     const fetchFn = vi.fn<typeof fetch>(reply);

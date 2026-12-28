@@ -55,7 +55,7 @@ export const mockInstagram: MockState = (globalForMock.mockInstagram ??= {
 let counter = 0;
 const nextId = () => `${Date.now()}${String(counter++).padStart(4, "0")}`;
 
-/** Used locally, so development never touches the real account. The token "invalid" is refused. */
+/** Used locally, so development never touches the real account. The tokens "invalid" and "blocked" are refused. */
 export class MockInstagramClient implements InstagramClient {
   readonly usage = { percent: 0 };
 
@@ -140,6 +140,7 @@ export class MockInstagramClient implements InstagramClient {
   }
 
   private checkToken() {
+    if (this.token === "blocked") throw new InstagramError("blocked", "API access blocked.", 200, 5258005);
     if (this.token === "invalid") throw new InstagramError("invalid_token", "Invalid access token", 190);
   }
 }

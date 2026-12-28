@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { BotSwitches } from "@/components/settings/bot-switches";
+import { CheckAccess } from "@/components/settings/check-access";
 import { ConnectForm } from "@/components/settings/connect-form";
 import { Card, Notice } from "@/components/ui";
 import { usePolling } from "@/components/use-polling";
@@ -10,6 +11,12 @@ import type { Settings } from "@/lib/services/settings";
 import { formatIst } from "@/lib/time";
 
 type SettingsJson = Json<Settings>;
+
+const statusText = {
+  CONNECTED: "Connected",
+  TOKEN_INVALID: "Needs a new token",
+  DISCONNECTED: "Blocked by Meta",
+};
 
 const TICK_LATE_MS = 7 * 60_000;
 
@@ -47,7 +54,7 @@ export function SettingsView() {
             <dt className="text-muted">Account</dt>
             <dd>@{account.username}</dd>
             <dt className="text-muted">Status</dt>
-            <dd>{account.status === "CONNECTED" ? "Connected" : "Needs a new token"}</dd>
+            <dd>{statusText[account.status]}</dd>
             <dt className="text-muted">Token</dt>
             <dd>{account.tokenExpiresAt ? `Expires ${formatIst(account.tokenExpiresAt)}` : "Does not expire"}</dd>
             <dt className="text-muted">Last checked</dt>
@@ -56,11 +63,7 @@ export function SettingsView() {
         ) : (
           <p>No account is connected yet.</p>
         )}
-        {account?.tokenCheckError && (
-          <div className="mt-3">
-            <Notice tone="error">{account.tokenCheckError}</Notice>
-          </div>
-        )}
+        {account?.tokenCheckError && <CheckAccess message={account.tokenCheckError} onChecked={load} />}
         <ConnectForm isConnected={account !== null} onConnected={load} />
       </Card>
 

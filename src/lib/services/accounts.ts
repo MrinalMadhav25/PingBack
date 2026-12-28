@@ -22,16 +22,56 @@ export function clientFor(account: Pick<InstagramAccount, "tokenEncrypted">): In
   return createInstagramClient(decryptSecret(account.tokenEncrypted));
 }
 
-/** Stops sending and polling until the owner pastes a new token. */
-export async function markTokenInvalid(accountId: string): Promise<void> {
+const BLOCKED_MESSAGE =
+  "Meta has blocked this app from using Instagram, so PingBack cannot read or send anything. A new token does not " +
+  "fix this. Look for an alert or required action at developers.facebook.com/apps, then press Check again.";
+
+/** Stops all sending and polling when Instagram refuses the token or the whole app. */
+export async function stopIfRefused(accountId: string, error: InstagramError): Promise<void> {
+  if (error.kind !== "invalid_token" && error.kind !== "blocked") return;
+  const isBlocked = error.kind === "blocked";
   await db().instagramAccount.update({
     where: { id: accountId },
     data: {
-      status: "TOKEN_INVALID",
+      status: isBlocked ? "DISCONNECTED" : "TOKEN_INVALID",
       tokenCheckedAt: new Date(),
-      tokenCheckError: "Instagram no longer accepts the access token. Generate a new one and paste it below.",
+      tokenCheckError: isBlocked
+        ? BLOCKED_MESSAGE
+        : "Instagram no longer accepts the access token. Generate a new one and paste it below.",
     },
   });
+}
+
+/** Tries Instagram again after a block or a refused token. */
+export async function checkAccess(account: InstagramAccount): Promise<{ ok: boolean }> {
+  try {
+    await ensureSubscribed(clientFor(account), account.igUserId);
+  } catch (error) {
+    if (!(error instanceof InstagramError)) throw error;
+    if (error.kind !== "invalid_token" && error.kind !== "blocked") {
+      throw new ApiError("INSTAGRAM_ERROR", error.message);
+    }
+    await stopIfRefused(account.id, error);
+    return { ok: false };
+  }
+  if (account.status === "DISCONNECTED") await skipMissed(account.id);
+  await db().instagramAccount.update({
+    where: { id: account.id },
+    data: { status: "CONNECTED", tokenCheckedAt: new Date(), tokenCheckError: null },
+  });
+  return { ok: true };
+}
+
+/** After a block, a burst of late replies could cause the next one. Only new comments and messages count. */
+async function skipMissed(accountId: string): Promise<void> {
+  const now = new Date();
+  await db().$transaction([
+    db().automationRule.updateMany({ where: { accountId, enabled: true }, data: { activatedAt: now } }),
+    db().instagramAccount.updateMany({
+      where: { id: accountId, aiRepliesSince: { not: null } },
+      data: { aiRepliesSince: now },
+    }),
+  ]);
 }
 
 export type ConnectedAccount = { igUserId: string; username: string; tokenExpiresAt: Date | null };
@@ -55,7 +95,7 @@ export async function connectAccount(input: {
         fields: { token: "This token is not valid." },
       });
     }
-    throw new ApiError("INSTAGRAM_ERROR", error.message);
+    throw new ApiError("INSTAGRAM_ERROR", error.kind === "blocked" ? BLOCKED_MESSAGE : error.message);
   }
 }
 
@@ -116,6 +156,11 @@ async function saveAccount(
   token: string,
 ): Promise<ConnectedAccount> {
   const now = new Date();
+  const blocked = await db().instagramAccount.findFirst({
+    where: { igUserId: account.id, status: "DISCONNECTED" },
+    select: { id: true },
+  });
+  if (blocked) await skipMissed(blocked.id);
   const values = {
     username: account.username,
     status: "CONNECTED" as const,

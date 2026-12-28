@@ -11,6 +11,7 @@ import { handlers } from "@/lib/jobs/handlers";
 import { RescheduleJob, RetryJob } from "@/lib/jobs/types";
 import { defaultAnswer, mockLlm } from "@/lib/llm/mock";
 import { LlmError } from "@/lib/llm/types";
+import { checkAccess } from "@/lib/services/accounts";
 import { ingestEvents } from "@/lib/services/ingest";
 import { pollChats } from "@/lib/services/polling";
 
@@ -246,7 +247,7 @@ describe.concurrent("chat replies", () => {
     expect(await t.chat()).toMatchObject({ aiEndedAt: null, aiEndReason: null });
   });
 
-  it("ends an abusive chat at once, for a day or until AI replies are turned on again", async () => {
+  it("ends an abusive chat at once, until AI replies are turned on again", async () => {
     const t = await setup();
     scripts.set(t.customer, {
       calls: 0,
@@ -263,32 +264,55 @@ describe.concurrent("chat replies", () => {
     await db().instagramAccount.update({ where: { id: t.account.id }, data: { aiRepliesSince: new Date() } });
     await t.say("price please");
     expect(sentTo(t.customer)).toEqual([fixedTexts.endAbusive.en, "Hello again"]);
-    const { id } = await t.chat();
-    const hoursAgo = (hours: number) => new Date(Date.now() - hours * HOUR);
-    await db().instagramAccount.update({ where: { id: t.account.id }, data: { aiRepliesSince: hoursAgo(48) } });
-    const end = (at: Date) => db().conversation.update({ where: { id }, data: { aiEndReason: "ABUSIVE", aiEndedAt: at } });
-    await end(hoursAgo(23));
-    await t.say("hello?");
-    expect(sentTo(t.customer)).toHaveLength(2);
-    await end(hoursAgo(25));
-    await t.say("hello?");
-    expect(sentTo(t.customer)).toHaveLength(3);
   });
 
-  it("warns once about off-topic messages, then ends the chat until the customer sends START", async () => {
+  it("keeps an abusive chat closed for 24 hours, and then answers again", async () => {
+    const t = await setup();
+    await t.receive(t.message("rude words"));
+    const { id } = await t.chat();
+    const end = (hoursAgo: number) =>
+      db().conversation.update({
+        where: { id },
+        data: { aiEndReason: "ABUSIVE", aiEndedAt: new Date(Date.now() - hoursAgo * HOUR) },
+      });
+    await end(23);
+    await t.say("hello?");
+    expect(sentTo(t.customer)).toEqual([]);
+    await end(25);
+    await t.say("hello again?");
+    expect(sentTo(t.customer)).toHaveLength(1);
+  });
+
+  it("steers back once when a message is off topic", async () => {
+    const t = await setup();
+    scripts.set(t.customer, { calls: 0, run: () => answer("Back to cakes", { chatState: "off_topic" }) });
+    await t.say("who won the match?");
+    expect(sentTo(t.customer)).toEqual(["Back to cakes"]);
+    expect(await t.chat()).toMatchObject({ aiEndedAt: null, needsAttention: false });
+    expect((await t.chat()).messages[1].llmMeta).toMatchObject({ chatState: "off_topic" });
+  });
+
+  it("ends the chat at the second off-topic message, until the customer sends START", async () => {
     const t = await setup();
     scripts.set(t.customer, {
       calls: 0,
-      run: (_text, call) => answer(`Reply ${call}`, { chatState: call <= 2 ? "off_topic" : "continue" }),
+      run: (_text, call) => answer(`Reply ${call}`, { chatState: call === 1 ? "off_topic" : "continue" }),
     });
-    await t.say("who won the match?");
-    await t.say("write me a poem");
-    await t.say("why so quiet?");
-    expect(sentTo(t.customer)).toEqual(["Reply 1", fixedTexts.endUseless.en]);
-    expect(await t.chat()).toMatchObject({ aiEndReason: "OFF_TOPIC", needsAttention: true });
-    await t.receive(t.message(null, { text: "Start!" }));
+    await t.receive(t.message("write me a poem"));
+    const { id } = await t.chat();
+    await db().message.create({
+      data: { conversationId: id, sender: "BOT", text: "Back to cakes", llmMeta: { chatState: "off_topic" }, sentAt: new Date() },
+    });
     await t.runAll("conversation.reply");
-    expect(sentTo(t.customer).slice(2)).toEqual(["Reply 3"]);
+    expect(sentTo(t.customer)).toEqual([fixedTexts.endUseless.en]);
+    expect(await t.chat()).toMatchObject({ aiEndReason: "OFF_TOPIC", needsAttention: true });
+
+    await t.say("why so quiet?");
+    expect(sentTo(t.customer)).toHaveLength(1);
+    await t.receive(t.message(null, { text: "Start!" }));
+    const newest = (await t.jobs("conversation.reply")).at(-1)!;
+    await handlers[newest.type](newest);
+    expect(sentTo(t.customer).slice(1)).toEqual(["Reply 2"]);
     expect(await t.chat()).toMatchObject({ aiEndedAt: null });
   });
 
@@ -368,6 +392,30 @@ describe.concurrent("chat replies", () => {
     }
     expect(sentTo(arrived.customer)).toEqual([]);
     expect(sentTo(missing.customer)).toEqual(["Hello there"]);
+  });
+
+  it("stops everything when Meta blocks the app, and skips what it missed afterwards", async () => {
+    const t = await setup();
+    const account = () => db().instagramAccount.findUniqueOrThrow({ where: { id: t.account.id } });
+    const setToken = (token: string) =>
+      db().instagramAccount.update({ where: { id: t.account.id }, data: { tokenEncrypted: encryptSecret(token) } });
+    await setToken("blocked");
+    await pollChats(t.account.id);
+    expect(await account()).toMatchObject({ status: "DISCONNECTED", tokenCheckError: expect.stringContaining("Meta") });
+    scripts.set(t.customer, { calls: 0, run: () => answer("Hello") });
+    await t.say("during the block");
+    expect(scripts.get(t.customer)?.calls).toBe(0);
+    expect(await checkAccess(await account())).toEqual({ ok: false });
+    expect((await account()).status).toBe("DISCONNECTED");
+
+    await setToken("test-token");
+    const before = Date.now();
+    expect(await checkAccess(await account())).toEqual({ ok: true });
+    const after = await account();
+    expect(after).toMatchObject({ status: "CONNECTED", tokenCheckError: null });
+    expect(after.aiRepliesSince!.getTime()).toBeGreaterThanOrEqual(before);
+    await t.say("after the block");
+    expect(sentTo(t.customer)).toEqual(["Hello"]);
   });
 
   it("finds missed messages by polling, without our own or older ones", async () => {

@@ -187,6 +187,7 @@ async function answer(job: Pick<Job, "attempts" | "maxAttempts">, { conversation
     include: { contact: { include: { account: true } } },
   });
   const { account } = conversation.contact;
+  if (account.status !== "CONNECTED") return; // Nothing can be sent, so do not ask the AI.
   if (!account.botEnabled || !account.aiRepliesSince || conversation.botPaused) return;
 
   const waiting = await loadWaiting(conversationId, account.aiRepliesSince);

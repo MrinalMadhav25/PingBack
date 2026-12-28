@@ -22,7 +22,8 @@ export async function getSettings() {
     }),
     db().systemState.findUnique({ where: { id: 1 } }),
     db().job.findMany({
-      where: { status: "FAILED" },
+      // A block has its own warning, so its many failed checks are not listed.
+      where: { status: "FAILED", OR: [{ lastError: null }, { lastError: { not: "API access blocked." } }] },
       orderBy: { finishedAt: "desc" },
       take: 20,
       select: { id: true, type: true, attempts: true, lastError: true, finishedAt: true },

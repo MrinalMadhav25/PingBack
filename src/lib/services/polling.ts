@@ -6,7 +6,7 @@ import { InstagramError } from "@/lib/instagram/errors";
 import { normalizePolledChat, normalizePolledComment, type NormalizedEvent } from "@/lib/instagram/normalize";
 import type { InstagramClient } from "@/lib/instagram/types";
 import { enqueue } from "@/lib/jobs/enqueue";
-import { clientFor, markTokenInvalid } from "@/lib/services/accounts";
+import { clientFor, stopIfRefused } from "@/lib/services/accounts";
 import { ingestEvents } from "@/lib/services/ingest";
 import { syncMedia } from "@/lib/services/media";
 import { pauseForRateLimit } from "@/lib/services/send";
@@ -183,7 +183,7 @@ export async function pollChats(accountId: string): Promise<void> {
 async function handlePollError(accountId: string, error: unknown): Promise<void> {
   if (!(error instanceof InstagramError)) throw error;
   if (error.kind === "rate_limited") await pauseForRateLimit(accountId, error);
-  else if (error.kind === "invalid_token") await markTokenInvalid(accountId);
+  else if (error.kind === "invalid_token" || error.kind === "blocked") await stopIfRefused(accountId, error);
   else if (error.kind === "unknown") console.warn("poll: no clear answer from Instagram");
   else throw error;
 }
