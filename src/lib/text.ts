@@ -26,3 +26,8 @@ export function shortenToBytes(text: string, maxBytes: number): string {
   if (lastSpace > result.length * 0.7) result = result.slice(0, lastSpace);
   return result.trimEnd() + ending;
 }
+
+/** ९८ becomes 98. */
+export function toLatinDigits(text: string): string {
+  return text.replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966));
+}

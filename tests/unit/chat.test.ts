@@ -4,11 +4,11 @@ import { MAX_DM_BYTES } from "@/config/limits";
 import { dedupeKey, normalizePolledChat, normalizeWebhook } from "@/lib/instagram/normalize";
 import { findAmounts, findProblem } from "@/lib/llm/guards";
 import { defaultAnswer } from "@/lib/llm/mock";
-import { buildSystemPrompt } from "@/lib/llm/prompt";
+import { buildSystemPrompt, emptyLeadState } from "@/lib/llm/prompt";
 import { toLlmError } from "@/lib/llm/gemini";
 import { LlmError, type LlmProvider, type Turn } from "@/lib/llm/types";
 import { writeReply } from "@/lib/llm/write-reply";
-import { asksToRestart, detectLanguage, endReason, mergeTurns } from "@/lib/services/conversations";
+import { asksToRestart, detectLanguage, endReason, mergeTurns } from "@/lib/services/reply";
 import { byteLength } from "@/lib/text";
 import dmEcho from "../fixtures/webhooks/dm-echo.json";
 import dmText from "../fixtures/webhooks/dm-text.json";
@@ -115,9 +115,9 @@ describe("writing a reply", () => {
 
   it("tells the AI the date and whether the shop is open, in India", () => {
     const state = (iso: string) =>
-      JSON.parse(buildSystemPrompt({ faqs: [], now: new Date(iso), marker }).split("\nSTATE: ")[1]);
-    expect(state("2026-12-27T05:00:00Z")).toEqual({ today: "2026-12-27", weekday: "Sunday", openNow: true });
-    expect(state("2026-12-27T19:00:00Z")).toEqual({ today: "2026-12-28", weekday: "Monday", openNow: false });
+      JSON.parse(buildSystemPrompt({ faqs: [], now: new Date(iso), marker, leadState: emptyLeadState }).split("\nSTATE: ")[1]);
+    expect(state("2026-12-27T05:00:00Z")).toMatchObject({ today: "2026-12-27", weekday: "Sunday", openNow: true });
+    expect(state("2026-12-27T19:00:00Z")).toMatchObject({ today: "2026-12-28", weekday: "Monday", openNow: false });
     expect(state("2026-12-28T06:00:00Z").openNow).toBe(false);
   });
 });

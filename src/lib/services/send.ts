@@ -375,12 +375,18 @@ async function claimMessage(
   });
 }
 
+/** A handover pauses the chat first, so its one message must still get through. */
+function explainsPause({ purpose }: Message, { pauseReason }: Conversation): boolean {
+  const byOwner = pauseReason === "MANUAL" || pauseReason === "HUMAN_REPLY";
+  return !byOwner && (purpose === "HANDOVER" || purpose === "FALLBACK");
+}
+
 function chatSkipReason(message: Message, conversation: Conversation, account: InstagramAccount): string | null {
   if (account.status !== "CONNECTED") return "Instagram was not connected.";
   if (message.sender === "BOT") {
     if (!account.botEnabled) return "The bot was paused.";
     if (!account.aiRepliesSince) return "AI replies were off.";
-    if (conversation.botPaused) return "The bot is paused in this chat.";
+    if (conversation.botPaused && !explainsPause(message, conversation)) return "The bot is paused in this chat.";
   }
   if (!conversation.lastInboundAt || Date.now() - conversation.lastInboundAt.getTime() >= CHAT.windowMs) {
     return "The 24-hour window for replies is closed.";

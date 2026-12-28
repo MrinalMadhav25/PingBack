@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { eventSchema } from "@/lib/instagram/normalize";
 import type { JobHandlers } from "@/lib/jobs/types";
 import { handleComment } from "@/lib/services/comments";
-import { handleMessage, handleReaction, loadProfile, replyToConversation } from "@/lib/services/conversations";
+import { handleMessage, handleReaction, loadProfile } from "@/lib/services/conversations";
+import { replyToConversation } from "@/lib/services/reply";
 import { pollChats, pollComments } from "@/lib/services/polling";
 import { reconcileMessage, reconcileReply, sendCommentReply, sendMessage } from "@/lib/services/send";
 

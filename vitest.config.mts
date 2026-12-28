@@ -28,6 +28,8 @@ export default defineConfig({
           hookTimeout: 60_000,
         },
       },
+      // Real Gemini requests, so only by hand and spaced out.
+      { extends: true, test: { name: "bot", include: ["tests/bot/**/*.test.ts"], testTimeout: 600_000, maxConcurrency: 40 } },
     ],
   },
 });

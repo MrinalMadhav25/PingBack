@@ -12,6 +12,7 @@ import { RescheduleJob, RetryJob } from "@/lib/jobs/types";
 import { defaultAnswer, mockLlm } from "@/lib/llm/mock";
 import { LlmError } from "@/lib/llm/types";
 import { checkAccess } from "@/lib/services/accounts";
+import { resumeChat } from "@/lib/services/conversations";
 import { ingestEvents } from "@/lib/services/ingest";
 import { pollChats } from "@/lib/services/polling";
 
@@ -231,7 +232,7 @@ describe.concurrent("chat replies", () => {
     await t.runAll("conversation.reply");
     expect(scripts.get(t.customer)?.calls).toBe(2);
     expect(sentTo(t.customer)).toEqual([fixedTexts.fallback.en]);
-    expect(await t.chat()).toMatchObject({ needsAttention: true });
+    expect(await t.chat()).toMatchObject({ needsAttention: true, botPaused: true, pauseReason: "BOT_ERROR" });
   });
 
   it("says goodbye once, stays quiet for thanks, and answers a new question", async () => {
@@ -416,6 +417,65 @@ describe.concurrent("chat replies", () => {
     expect(after.aiRepliesSince!.getTime()).toBeGreaterThanOrEqual(before);
     await t.say("after the block");
     expect(sentTo(t.customer)).toEqual(["Hello"]);
+  });
+
+  it("saves details from two messages, qualifies the lead, and keeps the owner's edits", async () => {
+    const t = await setup();
+    const lead = (values: object) => ({ lead: { ...defaultAnswer("").lead, ...values } });
+    scripts.set(t.customer, {
+      calls: 0,
+      run: (_text, call) =>
+        call === 1
+          ? answer("For what date?", lead({ productInterest: "Butterscotch, 1 kg", name: "Riya" }))
+          : answer("Thank you!", lead({ name: "Wrong", phone: "9876543210", occasion: "unknown" })),
+    });
+    await t.say("I am Riya, I want 1 kg butterscotch");
+    const first = (await t.chat()).contact.lead!;
+    expect(first).toMatchObject({ status: "ENGAGED", name: "Riya", productInterest: "Butterscotch, 1 kg", phone: null });
+    await db().lead.update({ where: { id: first.id }, data: { lockedFields: ["name"] } });
+    await t.say("call me on 98765 43210,");
+    const { lead: second } = (await t.chat()).contact;
+    expect(second).toMatchObject({ status: "QUALIFIED", name: "Riya", phone: "+919876543210", occasion: null });
+    expect(second!.qualifiedAt).not.toBeNull();
+  });
+
+  it("hands an allergy question to a person without asking the AI, until the owner resumes", async () => {
+    const t = await setup();
+    scripts.set(t.customer, { calls: 0, run: () => answer("Hello") });
+    await t.say("Is it safe for a nut allergy?");
+    expect(sentTo(t.customer)).toEqual([fixedTexts.handoverAllergy.en]);
+    expect(scripts.get(t.customer)?.calls).toBe(0);
+    const chat = await t.chat();
+    expect(chat).toMatchObject({ botPaused: true, pauseReason: "ALLERGY", needsAttention: true });
+    expect(chat.contact.lead!.status).toBe("HANDED_OVER");
+    await t.receive(t.message("hello?"));
+    expect(await t.jobs("conversation.reply")).toHaveLength(1);
+    await resumeChat(t.account.id, chat.id);
+    await t.say("thanks, now a new question");
+    expect(sentTo(t.customer)).toEqual([fixedTexts.handoverAllergy.en, "Hello"]);
+  });
+
+  it("keeps the chat paused when the handover message meets a rate limit, and sends it later", async () => {
+    const t = await setup();
+    let calls = 0;
+    failures.set(t.customer, () => (++calls === 1 ? new InstagramError("rate_limited", "Slow down", 4) : undefined));
+    await t.receive(t.message("I want a refund"));
+    const [job] = await t.jobs("conversation.reply");
+    await expect(handlers[job.type](job)).rejects.toBeInstanceOf(RescheduleJob);
+    expect(await t.chat()).toMatchObject({ botPaused: true, pauseReason: "REFUND" });
+    await db().instagramAccount.update({ where: { id: t.account.id }, data: { rateLimitedUntil: null } });
+    await handlers[job.type](job);
+    expect(sentTo(t.customer)).toEqual([fixedTexts.handover.en]);
+  });
+
+  it("hands over when the bot is unsure twice in a row", async () => {
+    const t = await setup();
+    scripts.set(t.customer, { calls: 0, run: (_text, call) => answer(`Reply ${call}`, { unsure: true }) });
+    await t.say("do you sell croissants?");
+    expect(await t.chat()).toMatchObject({ unsureCount: 1, botPaused: false });
+    await t.say("and macarons?");
+    expect(sentTo(t.customer)).toEqual(["Reply 1", fixedTexts.handover.en]);
+    expect(await t.chat()).toMatchObject({ botPaused: true, pauseReason: "BOT_UNSURE" });
   });
 
   it("finds missed messages by polling, without our own or older ones", async () => {

@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies for a non-tester account and chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. **On 2026-12-28 Meta blocked the app's API access (R11), so nothing live works until the owner solves it with Meta.** Next is Phase 4, with mock Instagram.
+**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is built and passes all local tests. It needs a push, no database change, and one real chat that ends as qualified. Next is Phase 5.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -116,6 +116,9 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D47 | The AI ends chats (owner's request, 2026-12-27). It reports a `chatState`, and code decides. `finished`: one goodbye, then quiet until the customer asks something new. `abusive`: a fixed closing line at once. `off_topic` or `going_in_circles`: closed at the second in a row. 30 AI replies in 24 hours: closed without asking the AI. Stored in `Conversation.aiEndedAt` and `aiEndReason`, apart from the human takeover pause. All but `finished` set `needsAttention` | Useless chats annoy people and use up free Gemini requests. A complaint is never treated as abuse, and a chat that waits for a person is not closed as finished | Reusing `botPaused`, which needs a person to resume |
 | D48 | Customers can always restart: a new question after `finished`, START after off-topic or going in circles, and any message after 24 hours in every case. Turning AI replies off and on reopens all chats | A real customer must never be locked out for good | Only the owner can reopen |
 | D49 | When Meta blocks the app (code 200, subcode 5258005), the account becomes `DISCONNECTED`. All calls stop, Settings shows one warning, and the owner presses Check again (`POST /api/settings/instagram/check`). After a block, missed comments and messages are skipped | Calling a blocked API every minute is pointless, and a burst of late replies could cause another block | Checking again automatically |
+| D50 | Phase 4 choices. The AI gets `missingDetails` (a list) instead of one NEXT_FIELD, because the latest message may already give the next one. It fills `lead` only with what the latest message adds. Code also finds phone numbers itself, and tells the AI when a number looks wrong. The bot never repeats a phone number or budget, so the price guard has no budget exception | "Tomorrow" must not be worked out again on a later day, and a price that a customer names must never look agreed | One next field, extracting from the whole chat |
+| D51 | Handover works fully from Phase 4: one fixed message, then the chat is paused with its reason. Settings lists "Chats waiting for you" with Resume bot (`GET /api/conversations`, `PATCH /api/conversations/:id`), until the inbox replaces it in Phase 5. This ends D45 | A paused chat needs a way to resume | Waiting for the inbox |
+| D52 | Flash-Lite stays. `npm run test:bot` on 2026-12-28: 33 of 33 cases passed with `gemini-3.5-flash-lite` | All targets in section 15 are met | Flash |
 
 ---
 
@@ -1636,7 +1639,7 @@ Remove-Item Env:PRISMA_ENV_FILE
 | R8 | Supabase pauses before evaluation | Medium | Cron keeps the production database active. Check it weekly until evaluation |
 | R9 | Two bots reply from local and production | Low | D09 and D10 |
 | R10 | Schedule slips. The added features take about 8 to 10 hours of manual development and use the former buffer | **High** | Cut list below, required features first |
-| R11 | Meta blocks the whole app. **Happened on 2026-12-28**, cause not known yet | **High**, stops every live feature | Solve it with Meta (app alerts, developer account verification, Business Support Home). Never create another app or account to avoid it. Build with mock Instagram meanwhile. Record demo clips of each feature as soon as it works live |
+| R11 | Meta blocks the whole app. **Happened on 2026-12-28** and ended the same morning, cause not known | **High**, stops every live feature | Solve it with Meta (app alerts, developer account verification, Business Support Home). Never create another app or account to avoid it. Build with mock Instagram meanwhile. Record demo clips of each feature as soon as it works live |
 
 ### Cut list, first to drop
 The six added features are primary scope, so ask the owner before dropping one. Suggested order:
@@ -1778,11 +1781,11 @@ The dev database is in Sydney (`ap-southeast-2`). That is only slower for develo
 **Goal:** chats become qualified leads, and difficult chats go to a human.
 
 **Tasks**
-- [ ] Add `lead-fields.ts`, and generate the lead part of the LLM schema from it.
-- [ ] Add validation, merge, status, and next missing field logic.
-- [ ] Add handover word lists, unsure counter, handover messages, and pause.
-- [ ] Add 25 or more bot cases and improve the prompt until targets are met.
-- [ ] Compare Flash-Lite with Flash if quality is low, and record the choice in the decisions log.
+- [x] Add `lead-fields.ts`, and generate the lead part of the LLM schema from it.
+- [x] Add validation, merge, status, and next missing field logic.
+- [x] Add handover word lists, unsure counter, handover messages, and pause.
+- [x] Add 25 or more bot cases and improve the prompt until targets are met.
+- [x] Compare Flash-Lite with Flash if quality is low, and record the choice in the decisions log.
 
 **Files:** `src/config/lead-fields.ts`, `src/lib/services/{leads,handover}.ts`, `src/lib/llm/{prompt,schema,guards}.ts`, `tests/fixtures/bot-cases.ts`, `tests/unit/*`.
 

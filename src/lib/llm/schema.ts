@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { leadFields, type LeadField, type LeadKey } from "@/config/lead-fields";
 
 export const INTENTS = [
   "greeting",
@@ -19,11 +20,20 @@ export const INTENTS = [
 /** Where the chat stands after the customer's latest message. Code decides when to end it. */
 export const CHAT_STATES = ["continue", "finished", "off_topic", "going_in_circles", "abusive"] as const;
 
-/** Phase 4 adds the lead fields. */
+// Built from the list, so its keys are known only to us and not to TypeScript.
+const leadShape: unknown = Object.fromEntries(
+  (leadFields as readonly LeadField[]).map(({ key, type, options, hint }) => {
+    const value = type === "enum" && options ? z.enum(options) : z.string();
+    return [key, value.nullable().describe(hint)];
+  }),
+);
+
 export const botOutput = z.object({
   reply: z.string().trim().min(1).max(600),
   language: z.enum(["en", "hi", "hinglish"]),
   intent: z.enum(INTENTS),
+  /** Only what the latest message adds. Checked again in lib/leads.ts before it is saved. */
+  lead: z.object(leadShape as Record<LeadKey, z.ZodNullable<z.ZodString>>),
   chatState: z.enum(CHAT_STATES),
   unsure: z.boolean(),
   needsHuman: z.boolean(),

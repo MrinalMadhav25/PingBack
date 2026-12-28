@@ -1,3 +1,5 @@
+import { toLatinDigits } from "@/lib/text";
+
 /**
  * Checks every AI reply in code, because a prompt alone cannot guarantee anything.
  * Returns what is wrong, or null when the reply may be sent.
@@ -22,7 +24,7 @@ export function findProblem(
   if (/https?:|www\.|\b[a-z0-9-]+\.(?:com|in|net|org|app|me|io|co)\b/i.test(text)) return "it contains a link";
   if (/[\w.-]+@[a-z]{2,}/i.test(text)) return "it contains a UPI ID or an email address";
   if (/(?:\d[\s-]?){10,}/.test(text)) return "it contains a phone number";
-  if (text.includes(marker) || /BUSINESS_DATA|NEXT_FIELD|\bSTATE\b|needsHuman/.test(text)) {
+  if (text.includes(marker) || /BUSINESS_DATA|missingDetails|savedLead|\bSTATE\b|needsHuman/.test(text)) {
     return "it reveals internal instructions";
   }
   return null;
@@ -42,8 +44,4 @@ export function findAmounts(input: string): number[] {
   ];
   const found = patterns.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => match[1]));
   return [...new Set(found.map((value) => Number(value.replaceAll(",", ""))))];
-}
-
-function toLatinDigits(text: string): string {
-  return text.replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966));
 }

@@ -4,7 +4,7 @@ import { allowedPercents, businessAmounts } from "@/config/business";
 import { MAX_DM_BYTES } from "@/config/limits";
 import { createLlm } from "@/lib/llm/client";
 import { findAmounts, findProblem } from "@/lib/llm/guards";
-import { buildSystemPrompt, type Faq } from "@/lib/llm/prompt";
+import { buildSystemPrompt, emptyLeadState, type Faq, type LeadState } from "@/lib/llm/prompt";
 import { botOutput, botOutputJsonSchema, type BotOutput } from "@/lib/llm/schema";
 import { LlmError, type LlmProvider, type Turn } from "@/lib/llm/types";
 import { shortenToBytes } from "@/lib/text";
@@ -15,11 +15,16 @@ export type WrittenReply =
 
 /** Asks the AI for a reply and checks it. One bad answer gets one more try with a correction. */
 export async function writeReply(
-  { faqs, turns, now = new Date() }: { faqs: Faq[]; turns: Turn[]; now?: Date },
+  {
+    faqs,
+    turns,
+    leadState = emptyLeadState,
+    now = new Date(),
+  }: { faqs: Faq[]; turns: Turn[]; leadState?: LeadState; now?: Date },
   llm: LlmProvider = createLlm(),
 ): Promise<WrittenReply> {
   const marker = randomBytes(6).toString("hex");
-  const system = buildSystemPrompt({ faqs, now, marker });
+  const system = buildSystemPrompt({ faqs, now, marker, leadState });
   const amounts = [...businessAmounts, ...faqs.flatMap((faq) => findAmounts(faq.answer))];
   const schema = botOutputJsonSchema();
 

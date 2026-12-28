@@ -1,3 +1,4 @@
+import { leadFields } from "@/config/lead-fields";
 import type { LlmProvider, LlmResult, Turn } from "@/lib/llm/types";
 
 type Input = { system: string; turns: Turn[] };
@@ -23,6 +24,7 @@ export function defaultAnswer(text: string) {
     reply: isPrice ? "Red velvet is Rs 800 per half kg." : "Hi! How can I help you today?",
     language: "en",
     intent: isPrice ? "price_question" : "greeting",
+    lead: Object.fromEntries(leadFields.map(({ key }) => [key, null])),
     chatState: "continue",
     unsure: false,
     needsHuman: false,

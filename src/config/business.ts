@@ -41,7 +41,7 @@ export const allowedPercents = [50];
 export type Language = "en" | "hi" | "hinglish";
 
 /** Sent without the AI. */
-export const fixedTexts: Record<"fallback" | "textOnly" | "endAbusive" | "endUseless" | "endLimit", Record<Language, string>> = {
+export const fixedTexts: Record<"fallback" | "textOnly" | "handover" | "handoverAllergy" | "endAbusive" | "endUseless" | "endLimit", Record<Language, string>> = {
   fallback: {
     en: "Thanks for your message! Let me check this with our team and get back to you here.",
     hi: "आपके मैसेज के लिए धन्यवाद! मैं हमारी टीम से पूछकर आपको यहीं बताती हूँ।",
@@ -51,6 +51,16 @@ export const fixedTexts: Record<"fallback" | "textOnly" | "endAbusive" | "endUse
     en: "Sorry, I can only read text here. Could you type it for me?",
     hi: "माफ़ कीजिए, मैं यहाँ सिर्फ़ टेक्स्ट पढ़ सकती हूँ। क्या आप लिखकर बता सकते हैं?",
     hinglish: "Sorry, main yahan sirf text padh sakti hoon. Kya aap type karke bata sakte hain?",
+  },
+  handover: {
+    en: "Let me get someone from our team to help you with this. They will reply to you here.",
+    hi: "मैं इसमें मदद के लिए हमारी टीम के किसी सदस्य को बता रही हूँ। वे आपको यहीं जवाब देंगे।",
+    hinglish: "Main isme help ke liye hamari team ko bata rahi hoon. Woh aapko yahin reply karenge.",
+  },
+  handoverAllergy: {
+    en: "Our kitchen handles nuts, gluten, dairy, and eggs, so we cannot promise allergen-free food. Someone from our team will reply to you here about this.",
+    hi: "हमारी रसोई में नट्स, ग्लूटेन, डेयरी और अंडे इस्तेमाल होते हैं, इसलिए हम एलर्जी से सुरक्षित होने का वादा नहीं कर सकते। हमारी टीम का कोई सदस्य आपको यहीं जवाब देगा।",
+    hinglish: "Hamari kitchen mein nuts, gluten, dairy aur eggs use hote hain, isliye hum allergen-free ka promise nahi kar sakte. Hamari team aapko yahin reply karegi.",
   },
   endAbusive: {
     en: "I am ending this chat here because of the language used. You can write to us again after 24 hours.",

@@ -13,6 +13,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run --project unit",
     "test:db": "vitest run --project db",
+    "test:bot": "vitest run --project bot",
     "check": "npm run lint && npm run typecheck && npm test",
     "postinstall": "prisma generate"
   },
