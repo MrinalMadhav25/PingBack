@@ -25,6 +25,7 @@ export function defaultAnswer(text: string) {
     language: "en",
     intent: isPrice ? "price_question" : "greeting",
     lead: Object.fromEntries(leadFields.map(({ key }) => [key, null])),
+    asksFor: null,
     chatState: "continue",
     unsure: false,
     needsHuman: false,

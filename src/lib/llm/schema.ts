@@ -28,12 +28,16 @@ const leadShape: unknown = Object.fromEntries(
   }),
 );
 
+const askLabels = leadFields.filter((field) => field.askFor).map((field) => field.label);
+
+// The AI writes the fields in this order, so it reads the message first and then writes the reply.
 export const botOutput = z.object({
-  reply: z.string().trim().min(1).max(600),
   language: z.enum(["en", "hi", "hinglish"]),
   intent: z.enum(INTENTS),
   /** Only what the latest message adds. Checked again in lib/leads.ts before it is saved. */
   lead: z.object(leadShape as Record<LeadKey, z.ZodNullable<z.ZodString>>),
+  asksFor: z.enum(askLabels).nullable().describe("The one missing detail that the reply asks for, or null"),
+  reply: z.string().trim().min(1).max(600),
   chatState: z.enum(CHAT_STATES),
   unsure: z.boolean(),
   needsHuman: z.boolean(),

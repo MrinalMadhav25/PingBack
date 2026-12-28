@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, Notice } from "@/components/ui";
+import { Button, Notice } from "@/components/ui";
 import { usePolling } from "@/components/use-polling";
 import { api, type Json } from "@/lib/client-api";
 import type { WaitingChat } from "@/lib/services/conversations";
@@ -32,6 +32,9 @@ function reasonOf(chat: Chat): string {
   return chat.aiEndReason ? endText[chat.aiEndReason] : "A message could not be sent";
 }
 
+const nameOf = ({ contact }: Chat) =>
+  contact.username ? `@${contact.username}` : (contact.displayName ?? "Instagram user");
+
 export function WaitingChats() {
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,34 +63,45 @@ export function WaitingChats() {
   }
 
   return (
-    <Card title="Chats waiting for you">
-      <p className="text-muted">Reply in the Instagram app first. After you resume the bot, it answers only new messages.</p>
-      {error && (
-        <div className="mt-3">
-          <Notice tone="error">{error}</Notice>
-        </div>
-      )}
-      {chats?.length === 0 && <p className="mt-3">None.</p>}
-      {!chats && !error && <p className="mt-3">Loading...</p>}
-      <ul className="mt-2 divide-y divide-line">
-        {chats?.map((chat) => (
-          <li key={chat.id} className="flex flex-wrap items-center gap-3 py-3">
+    <div className="mt-6 space-y-6 text-sm">
+      {error && <Notice tone="error">{error}</Notice>}
+      {!chats && !error && <p>Loading...</p>}
+      {chats?.length === 0 && <p>No chats are waiting for you.</p>}
+      {chats?.map((chat) => (
+        <section key={chat.id} className="rounded-lg border border-line bg-surface p-6">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1 basis-56">
-              <p className="font-medium break-words">
-                {chat.contact.username ? `@${chat.contact.username}` : (chat.contact.displayName ?? "Instagram user")}
-              </p>
-              <p>
-                {reasonOf(chat)}
-                {chat.lastMessageAt && <span className="text-muted">, {formatIst(chat.lastMessageAt)}</span>}
-              </p>
-              <p className="truncate text-muted">{chat.lastMessagePreview}</p>
+              <h2 className="font-semibold break-words">{nameOf(chat)}</h2>
+              <p className="text-danger">{reasonOf(chat)}</p>
             </div>
+            {chat.instagramUrl && (
+              <a
+                href={chat.instagramUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-md border border-line px-4 py-2 font-medium hover:bg-background"
+              >
+                Open in Instagram
+              </a>
+            )}
             <Button look="secondary" disabled={busyId !== null} onClick={() => resume(chat.id)}>
               {busyId === chat.id ? "Resuming..." : "Resume bot"}
             </Button>
-          </li>
-        ))}
-      </ul>
-    </Card>
+          </div>
+          <ul className="mt-4 space-y-3 border-t border-line pt-4">
+            {chat.messages.map((message) => (
+              <li key={message.id}>
+                <p className="text-muted">
+                  {message.sender === "CUSTOMER" ? "Customer" : message.sender === "BOT" ? "Bot" : "You"},{" "}
+                  {formatIst(message.sentAt)}
+                  {message.status === "FAILED" && <span className="text-danger"> (not sent)</span>}
+                </p>
+                <p className="whitespace-pre-wrap break-words">{message.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }

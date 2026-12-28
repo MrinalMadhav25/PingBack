@@ -53,8 +53,12 @@ describe("lead details", () => {
     expect(changes({ fulfilment: "drone" })).toEqual({});
   });
   it("lists what is missing, in order", () => {
-    expect(missingDetails({})).toEqual(["Product", "Date needed", "Name", "Phone"]);
-    expect(missingDetails({ productInterest: "cake", dateNeededText: "next week" })).toEqual(["Name", "Phone"]);
+    const missing = (lead: LeadValues) => missingDetails(lead, "2026-12-28");
+    expect(missing({})).toEqual(["Product", "Date needed", "Name", "Phone"]);
+    expect(missing({ productInterest: "cake", dateNeededText: "next week" })).toEqual(["Name", "Phone"]);
+    expect(missing({ name: "R", phone: "1", productInterest: "cake", dateNeeded: "2026-12-28" })).toEqual([]);
+    // The date of an older order
+    expect(missing({ name: "R", phone: "1", productInterest: "cake", dateNeeded: "2026-12-27", dateNeededText: "Sunday" })).toEqual(["Date needed"]);
   });
   it("qualifies once, and never moves a status backwards", () => {
     const now = new Date();

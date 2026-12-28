@@ -20,6 +20,8 @@ export const CHAT = {
   /** After this time a new message reopens any ended chat. */
   endedForMs: 24 * 3_600_000,
   leaseSeconds: 90,
+  /** After this much silence the AI no longer sees the older messages. Saved lead details stay. */
+  newChatAfterMs: 12 * 3_600_000,
   historyMessages: 20,
   historyChars: 6000,
   /** Waits between tries when the AI is not available. */

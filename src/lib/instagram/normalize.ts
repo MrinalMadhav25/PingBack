@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { messageKey } from "@/lib/instagram/message-key";
+import { messageKey, threadKey } from "@/lib/instagram/message-key";
 import { MESSAGE_KINDS, type InstagramChat, type InstagramComment, type MessageKind } from "@/lib/instagram/types";
 
 /** One shape for a comment, whether it came from a webhook or from polling. */
@@ -20,6 +20,8 @@ export const messageEventSchema = z.object({
   kind: z.literal("MESSAGE"),
   igAccountId: z.string(),
   messageId: z.string(),
+  /** Missing in events that were queued before this field existed. */
+  threadId: z.string().nullable().default(null),
   fromId: z.string(),
   username: z.string().nullable(),
   type: z.enum(MESSAGE_KINDS),
@@ -138,6 +140,7 @@ function normalizeMessaging(item: unknown, igAccountId: string): NormalizedEvent
       ...base,
       kind: "MESSAGE",
       messageId: messageKey(message.mid),
+      threadId: threadKey(message.mid),
       username: null,
       type: toKind(text, attachment?.type),
       text,
@@ -176,6 +179,7 @@ export function normalizePolledChat(chat: InstagramChat, igAccountId: string): N
       kind: "MESSAGE" as const,
       igAccountId,
       messageId: messageKey(message.id),
+      threadId: threadKey(message.id),
       fromId: message.fromId!,
       username: message.fromUsername,
       type: message.text ? ("TEXT" as const) : message.kind,

@@ -54,7 +54,7 @@ export async function handleMessage(event: MessageEventData): Promise<void> {
 
     const conversation = await tx.conversation.update({
       where: { id: conversationId },
-      data: { unreadCount: { increment: 1 } },
+      data: { unreadCount: { increment: 1 }, ...(event.threadId && { igConversationId: event.threadId }) },
       include: { contact: { select: { username: true } } },
     });
     // Messages can arrive out of order, and these times never move backwards.
@@ -147,6 +147,12 @@ export async function loadProfile(contactId: string): Promise<void> {
   }
 }
 
+/** Opens the chat on instagram.com, or the profile when the chat's number is not known yet. */
+function instagramUrl(threadId: string | null, username: string | null): string | null {
+  if (threadId) return `https://www.instagram.com/direct/t/${encodeURIComponent(threadId)}/`;
+  return username ? `https://www.instagram.com/${encodeURIComponent(username)}/` : null;
+}
+
 /** Chats where a person should look, newest first. */
 export async function listWaitingChats() {
   const account = await requireAccount();
@@ -159,12 +165,23 @@ export async function listWaitingChats() {
       botPaused: true,
       pauseReason: true,
       aiEndReason: true,
-      lastMessagePreview: true,
-      lastMessageAt: true,
+      igConversationId: true,
       contact: { select: { username: true, displayName: true } },
+      messages: {
+        where: { deletedAt: null, status: { not: "SKIPPED" } },
+        orderBy: [{ sentAt: "desc" }, { createdAt: "desc" }],
+        take: 6,
+        select: { id: true, sender: true, kind: true, text: true, status: true, sentAt: true },
+      },
     },
   });
-  return { items };
+  return {
+    items: items.map(({ igConversationId, messages, ...chat }) => ({
+      ...chat,
+      instagramUrl: instagramUrl(igConversationId, chat.contact.username),
+      messages: messages.reverse().map((message) => ({ ...message, text: describe(message) })),
+    })),
+  };
 }
 
 export type WaitingChat = Awaited<ReturnType<typeof listWaitingChats>>["items"][number];

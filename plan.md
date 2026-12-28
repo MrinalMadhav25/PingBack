@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is built and passes all local tests. It needs a push, no database change, and one real chat that ends as qualified. Next is Phase 5.
+**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is live. A real chat on 2026-12-29 collected name and phone and handed over an allergy question, but skipped the date. The fix (D54) and the Inbox page (D53) need a push, no database change. Next is Phase 5.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -119,6 +119,8 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D50 | Phase 4 choices. The AI gets `missingDetails` (a list) instead of one NEXT_FIELD, because the latest message may already give the next one. It fills `lead` only with what the latest message adds. Code also finds phone numbers itself, and tells the AI when a number looks wrong. The bot never repeats a phone number or budget, so the price guard has no budget exception | "Tomorrow" must not be worked out again on a later day, and a price that a customer names must never look agreed | One next field, extracting from the whole chat |
 | D51 | Handover works fully from Phase 4: one fixed message, then the chat is paused with its reason. Settings lists "Chats waiting for you" with Resume bot (`GET /api/conversations`, `PATCH /api/conversations/:id`), until the inbox replaces it in Phase 5. This ends D45 | A paused chat needs a way to resume | Waiting for the inbox |
 | D52 | Flash-Lite stays. `npm run test:bot` on 2026-12-28: 33 of 33 cases passed with `gemini-3.5-flash-lite` | All targets in section 15 are met | Flash |
+| D53 | The waiting list moved from Settings to its own Inbox page on 2026-12-29, before Phase 5. It shows the last 6 messages in full and "Open in Instagram". The link `instagram.com/direct/t/<number>/` uses the chat number inside Meta's message IDs. Meta does not document this, so without a number the link opens the profile | Owner request | Keeping it in Settings until Phase 5 |
+| D54 | The bot must ask for the date before name and phone. The AI names the detail it asks for (`asksFor`), and code asks for one new draft when the order is wrong. The second draft is accepted, because the customer may have refused a detail. The AI also no longer sees messages from before a silence of 12 hours, and a saved date in the past counts as missing | In a real chat the bot took the date from an older order and never asked | Prompt wording alone: it still failed one of 36 bot cases |
 
 ---
 
@@ -1300,8 +1302,7 @@ Gemini: `client.interactions.create({ model, input, system_instruction, store: f
 
 ### Output schema
 ```ts
-const BotOutput = z.object({
-  reply: z.string().min(1).max(600),
+const BotOutput = z.object({ // the AI writes the fields in this order (D54)
   language: z.enum(["en", "hi", "hinglish"]),
   intent: z.enum(["greeting", "product_question", "price_question", "order_enquiry", "delivery",
     "policy", "giving_details", "allergy", "complaint", "refund", "ask_human", "off_topic", "other"]),
@@ -1312,6 +1313,8 @@ const BotOutput = z.object({
     budget: z.string().nullable(), fulfilment: z.enum(["delivery", "pickup"]).nullable(),
     preferredContactTime: z.string().nullable(), notes: z.string().nullable(),
   }), // generated from lead-fields.ts in code
+  asksFor: z.enum(["Product", "Date needed", "Name", "Phone"]).nullable(), // D54
+  reply: z.string().min(1).max(600),
   chatState: z.enum(["continue", "finished", "off_topic", "going_in_circles", "abusive"]), // D47
   unsure: z.boolean(),
   needsHuman: z.boolean(),

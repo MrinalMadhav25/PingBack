@@ -1,3 +1,6 @@
+import { leadFields } from "@/config/lead-fields";
+import type { LeadState } from "@/lib/llm/prompt";
+import type { BotOutput } from "@/lib/llm/schema";
 import { toLatinDigits } from "@/lib/text";
 
 /**
@@ -28,6 +31,19 @@ export function findProblem(
     return "it reveals internal instructions";
   }
   return null;
+}
+
+/** Lead details are asked for one by one, in the order of lead-fields.ts. */
+export function findWrongQuestion(
+  { asksFor, lead }: Pick<BotOutput, "asksFor" | "lead">,
+  { missingDetails, phoneLooksWrong }: Pick<LeadState, "missingDetails" | "phoneLooksWrong">,
+): string | null {
+  if (!asksFor || phoneLooksWrong) return null;
+  const given = (label: string) =>
+    leadFields.some((field) => field.label === label && lead[field.key]) || (label === "Date needed" && lead.dateNeededText);
+  const next = missingDetails.find((label) => !given(label));
+  if (!next || next === asksFor) return null;
+  return `it asks for "${asksFor}", but "${next}" comes first. Ask only for "${next}", unless they refused to share it`;
 }
 
 const ALLERGY_CLAIM =

@@ -4,7 +4,6 @@ import { useState } from "react";
 import { BotSwitches } from "@/components/settings/bot-switches";
 import { CheckAccess } from "@/components/settings/check-access";
 import { ConnectForm } from "@/components/settings/connect-form";
-import { WaitingChats } from "@/components/settings/waiting-chats";
 import { Card, Notice } from "@/components/ui";
 import { usePolling } from "@/components/use-polling";
 import { api, type Json } from "@/lib/client-api";
@@ -76,8 +75,6 @@ export function SettingsView() {
           onChanged={load}
         />
       )}
-
-      {account && <WaitingChats />}
 
       <Card title="Background work">
         <p>Last run: {settings.lastTickAt ? formatIst(settings.lastTickAt) : "Never"}</p>

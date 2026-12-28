@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { allowedPercents, businessAmounts } from "@/config/business";
 import { MAX_DM_BYTES } from "@/config/limits";
 import { createLlm } from "@/lib/llm/client";
-import { findAmounts, findProblem } from "@/lib/llm/guards";
+import { findAmounts, findProblem, findWrongQuestion } from "@/lib/llm/guards";
 import { buildSystemPrompt, emptyLeadState, type Faq, type LeadState } from "@/lib/llm/prompt";
 import { botOutput, botOutputJsonSchema, type BotOutput } from "@/lib/llm/schema";
 import { LlmError, type LlmProvider, type Turn } from "@/lib/llm/types";
@@ -29,6 +29,8 @@ export async function writeReply(
   const schema = botOutputJsonSchema();
 
   let problem = "";
+  /** Safe to send, but it asks for the wrong detail. Used when the second try is no better. */
+  let spare: WrittenReply | null = null;
   for (let attempt = 1; attempt <= 2; attempt++) {
     const correction = problem && `\n\nYour last draft was refused because ${problem}. Write a new reply without that.`;
     try {
@@ -44,12 +46,17 @@ export async function writeReply(
         continue;
       }
       const output = { ...parsed.data, reply: shortenToBytes(parsed.data.reply, MAX_DM_BYTES) };
-      return { ok: true, output, model: result.model, latencyMs: result.latencyMs };
+      const written: WrittenReply = { ok: true, output, model: result.model, latencyMs: result.latencyMs };
+      const wrongQuestion = attempt === 1 && findWrongQuestion(output, leadState);
+      if (!wrongQuestion) return written;
+      spare = written;
+      problem = wrongQuestion;
     } catch (error) {
+      if (spare) return spare;
       // Other errors go to the job queue, which tries again later.
       if (!(error instanceof LlmError) || error.kind !== "bad_output") throw error;
       problem = "it was not valid JSON";
     }
   }
-  return { ok: false, problem };
+  return spare ?? { ok: false, problem };
 }

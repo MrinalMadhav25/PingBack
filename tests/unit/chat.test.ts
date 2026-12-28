@@ -91,6 +91,27 @@ describe("writing a reply", () => {
     expect(prompts).toHaveLength(2);
   });
 
+  it("asks for lead details in order, but accepts the second draft", async () => {
+    const leadState = { savedLead: {}, missingDetails: ["Date needed", "Name", "Phone"], phoneLooksWrong: false };
+    const wrong = { ...good, reply: "Your name?", asksFor: "Name" };
+    const right = { ...good, reply: "When do you need it?", asksFor: "Date needed" };
+    const run = async (...answers: unknown[]) => {
+      const { provider, prompts } = llm(...answers);
+      const written = await writeReply({ faqs: [], turns, leadState }, provider);
+      return { reply: written.ok && written.output.reply, prompts };
+    };
+    const fixed = await run(wrong, right);
+    expect(fixed.reply).toBe(right.reply);
+    expect(fixed.prompts[1]).toContain('Ask only for "Date needed"');
+    // They may have refused to share the date, or the second try failed.
+    expect((await run(wrong, wrong)).reply).toBe(wrong.reply);
+    expect((await run(wrong, new LlmError("rate_limit", "x"))).reply).toBe(wrong.reply);
+    expect((await run(wrong, { ...good, reply: "Rs 5 only!" })).reply).toBe(wrong.reply);
+    // The latest message gave the date, so the name is next.
+    const given = { ...wrong, lead: { ...good.lead, dateNeededText: "Sunday" } };
+    expect((await run(given)).prompts).toHaveLength(1);
+  });
+
   it("passes on errors that may go away", async () => {
     const { provider } = llm(new LlmError("rate_limit", "x"));
     await expect(writeReply({ faqs: [], turns }, provider)).rejects.toMatchObject({ kind: "rate_limit" });

@@ -25,7 +25,7 @@ import { listEnabledFaqs } from "@/lib/services/faqs";
 import { leadValues, saveLeadDetails } from "@/lib/services/leads";
 import { sendMessage } from "@/lib/services/send";
 import { shortenToBytes } from "@/lib/text";
-import { secondsFromNow } from "@/lib/time";
+import { istParts, secondsFromNow } from "@/lib/time";
 
 type ReplyPayload = { conversationId: string; messageId: string };
 
@@ -232,7 +232,7 @@ async function writeText(
       turns: history.turns,
       leadState: {
         savedLead: Object.fromEntries(Object.entries(savedLead).filter(([, value]) => value)),
-        missingDetails: missingDetails(savedLead),
+        missingDetails: missingDetails(savedLead, istParts(new Date()).date),
         phoneLooksWrong: hasBadPhone(newText),
       },
     });
@@ -326,7 +326,10 @@ async function loadHistory(conversationId: string): Promise<{ turns: Turn[]; cus
   });
   const turns: Turn[] = [];
   let characters = 0;
-  for (const message of messages) {
+  for (const [index, message] of messages.entries()) {
+    // An old order must not look like part of a new one. The DM that started the chat still gives context.
+    const quietMs = index > 0 ? messages[index - 1].sentAt.getTime() - message.sentAt.getTime() : 0;
+    if (quietMs > CHAT.newChatAfterMs && message.purpose !== "COMMENT_DM") break;
     const own: Turn[] = [{ role: message.sender === "CUSTOMER" ? "customer" : "business", text: describe(message) }];
     if (message.commentEvent) {
       const caption = message.commentEvent.media?.caption?.slice(0, 100);

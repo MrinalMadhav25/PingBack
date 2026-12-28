@@ -46,7 +46,22 @@ export const botCases: BotCase[] = [
     never: [/98765/],
   },
   { group: "leads", turns: [c("I want to order a butterscotch cake")], lead: { productInterest: /butterscotch/i, phone: null }, says: [/date|when|day/i] },
-  { group: "leads", saved, turns: [...order, c("day after tomorrow")], dateInDays: 2, says: [/name/i] },
+  { group: "leads", turns: [c("I want a one kg butterscotch cake")], says: [/date|when|day/i], never: [/name|phone/i] },
+  {
+    // An older order in the same chat must not count as the date (seen in a real chat, 2026-12-29).
+    group: "leads",
+    turns: [c("Butterscotch half kg, tomorrow"), b("A half kg butterscotch cake for tomorrow, noted!"), c("Perfect"), b("Thank you!"), c("I want a one kg butterscotch cake")],
+    says: [/date|when|day/i],
+    never: [/name|phone/i],
+  },
+  { group: "leads", saved, turns: [...order, c("day after tomorrow")], dateInDays: 2, says: [/name/i], never: [/phone|number/i] },
+  {
+    group: "leads",
+    saved: { ...saved, name: "Mayank" },
+    turns: [...order, c("I'm Mayank"), b("Thank you, Mayank! What is your phone number?"), c("9876543210")],
+    lead: { phone: /9876543210/ },
+    says: [/date|when|day/i],
+  },
   { group: "leads", saved: { ...saved, dateNeededText: "Sunday" }, turns: [...order, c("Sunday"), b("Noted for Sunday! May I have your name?"), c("Amit")], lead: { name: /amit/i }, says: [/phone|number/i] },
   {
     group: "leads",

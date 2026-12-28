@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { starterRule } from "@/config/starter-rule";
 import { LiveInstagramClient, parseUsage } from "@/lib/instagram/live";
-import { messageKey } from "@/lib/instagram/message-key";
+import { messageKey, threadKey } from "@/lib/instagram/message-key";
 import { normalizeWebhook } from "@/lib/instagram/normalize";
 import { chooseRule, findKeyword, type MatchableRule } from "@/lib/matching";
 import { ruleInput } from "@/lib/rule-input";
@@ -145,6 +145,13 @@ describe("message IDs", () => {
 
   it("keeps an unknown format as it is", () => {
     expect(messageKey("m_abc123")).toBe("m_abc123");
+    expect(threadKey("m_abc123")).toBeNull();
+  });
+
+  it("finds the chat number in a real message ID", () => {
+    const { mid } = dmText.entry[0].messaging[0].message;
+    expect(threadKey(mid)).toMatch(/^340282366841710\d+$/);
+    expect(threadKey(mid)).not.toBe(messageKey(mid));
   });
 });
 

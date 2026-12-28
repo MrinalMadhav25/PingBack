@@ -58,6 +58,7 @@ async function setup(change: { aiRepliesSince?: Date | null } = {}) {
     kind: "MESSAGE",
     igAccountId: account.igUserId,
     messageId: `${customer}${randomInt(100_000, 999_999)}`,
+    threadId: null,
     fromId: customer,
     username: null,
     type: "TEXT",
@@ -437,6 +438,16 @@ describe.concurrent("chat replies", () => {
     const { lead: second } = (await t.chat()).contact;
     expect(second).toMatchObject({ status: "QUALIFIED", name: "Riya", phone: "+919876543210", occasion: null });
     expect(second!.qualifiedAt).not.toBeNull();
+  });
+
+  it("does not show the AI an older order from the same chat", async () => {
+    const t = await setup();
+    let seen = "";
+    scripts.set(t.customer, { calls: 0, run: (text) => ((seen = text), answer("When do you need it?")) });
+    await t.receive(t.message("half kg for tomorrow", { at: new Date(Date.now() - 13 * HOUR).toISOString() }));
+    await t.say("I want a 1 kg cake");
+    expect(seen).toContain("1 kg cake");
+    expect(seen).not.toContain("tomorrow");
   });
 
   it("hands an allergy question to a person without asking the AI, until the owner resumes", async () => {

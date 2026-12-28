@@ -42,7 +42,7 @@ async function check(test: BotCase) {
   const written = await ask({
     faqs: startingFaqs,
     turns: test.turns,
-    leadState: { savedLead: saved, missingDetails: missingDetails(saved), phoneLooksWrong: hasBadPhone(newText) },
+    leadState: { savedLead: saved, missingDetails: missingDetails(saved, istParts(new Date()).date), phoneLooksWrong: hasBadPhone(newText) },
   });
   if (!written.ok) throw new Error(`Refused twice: ${written.problem}`);
   const { output } = written;

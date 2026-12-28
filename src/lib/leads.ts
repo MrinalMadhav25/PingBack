@@ -75,15 +75,22 @@ export function findLeadChanges(input: {
   return changes;
 }
 
-const has = (lead: LeadValues, key: string) =>
+const has = (lead: LeadValues, key: string): boolean =>
   Boolean(lead[key as LeadKey]) || (key === "dateNeeded" && Boolean(lead.dateNeededText));
 
 export const isComplete = (lead: LeadValues) =>
   fields.filter((field) => field.required).every((field) => has(lead, field.key));
 
-/** What the bot may still ask for, in order. */
-export const missingDetails = (lead: LeadValues) =>
-  fields.filter((field) => field.askFor && !has(lead, field.key)).map((field) => field.label);
+/** What the bot may still ask for, in order. A date that has passed belongs to an older order. */
+export const missingDetails = (lead: LeadValues, today: string) =>
+  fields
+    .filter((field) => field.askFor && (!has(lead, field.key) || (field.type === "date" && isPast(lead, field.key, today))))
+    .map((field) => field.label);
+
+function isPast(lead: LeadValues, key: string, today: string): boolean {
+  const date = lead[key as LeadKey];
+  return Boolean(date) && date! < today;
+}
 
 /** Status only moves forward here. WON and LOST belong to the owner. */
 export function qualify(status: LeadStatus, qualifiedAt: Date | null, complete: boolean, now: Date) {
