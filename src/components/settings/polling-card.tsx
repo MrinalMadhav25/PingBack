@@ -39,11 +39,11 @@ export function PollingCard({ account, onChanged }: Props) {
   }
 
   return (
-    <Card title="Backup checks">
+    <Card title="Backup checks" icon="clock">
       <p className="text-muted">
         Instagram reports new comments and DMs by itself. These checks find any that it missed, so keep them on.
       </p>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Select
           label="Check comments"
           name="commentPoll"
@@ -61,11 +61,7 @@ export function PollingCard({ account, onChanged }: Props) {
           onChange={(event) => change("dm", event.target.value)}
         />
       </div>
-      {error && (
-        <div className="mt-4">
-          <Notice tone="error">{error}</Notice>
-        </div>
-      )}
+      {error && <Notice tone="error">{error}</Notice>}
     </Card>
   );
 }

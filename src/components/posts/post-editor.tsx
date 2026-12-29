@@ -3,11 +3,28 @@
 import { useEffect, useRef, useState } from "react";
 import { CaptionHelper } from "@/components/posts/caption-helper";
 import { PostCard, type Post } from "@/components/posts/post-card";
-import { PostPreview } from "@/components/posts/post-preview";
+import { PhonePreview } from "@/components/posts/phone-preview";
+import { Thumbnail } from "@/components/posts/thumbnail";
 import { useMediaItems, type EditorItem } from "@/components/posts/use-media-items";
-import { Button, Input, Notice, Select, Textarea } from "@/components/ui";
+import {
+  BackButton,
+  Button,
+  buttonClass,
+  Card,
+  Choice,
+  ConfirmBox,
+  ErrorText,
+  Input,
+  Loading,
+  MoveButton,
+  Notice,
+  Page,
+  Textarea,
+} from "@/components/ui";
+import { Icon } from "@/components/ui/icon";
 import { usePolling } from "@/components/use-polling";
 import { postTypeLabels } from "@/config/labels";
+import { postTypeIcons } from "@/config/tones";
 import type { PostType } from "@/generated/prisma/enums";
 import { api, ClientApiError } from "@/lib/client-api";
 import { countHashtags, countProblem, isPast, MAX_CAPTION_CHARS, textProblems, type PostInput } from "@/lib/post-rules";
@@ -39,15 +56,15 @@ export function PostEditor({ id, date, backLabel, onClose }: EditorProps) {
   }, [id]);
 
   return (
-    <div className="mt-6 space-y-4 text-sm">
-      <button type="button" onClick={onClose} className="text-muted hover:underline">
-        {backLabel}
-      </button>
+    <Page
+      title={!id ? "New post" : post && !canEdit(post) ? "Post" : "Edit post"}
+      above={<BackButton onClick={onClose}>{backLabel}</BackButton>}
+    >
       {error && <Notice tone="error">{error}</Notice>}
-      {id && !post && !error && <p>Loading...</p>}
+      {id && !post && !error && <Loading />}
       {(!id || (post && canEdit(post))) && <PostForm post={post} date={date} onDone={onClose} />}
       {post && !canEdit(post) && <FinishedPost post={post} onEdit={setPost} onGone={onClose} />}
-    </div>
+    </Page>
   );
 }
 
@@ -64,7 +81,11 @@ function FinishedPost({ post, onEdit, onGone }: { post: Post; onEdit: (post: Pos
     }
   }
   usePolling(load, 5_000);
-  return <PostCard post={shown} onOpen={() => onEdit(shown)} onChanged={load} />;
+  return (
+    <div className="max-w-3xl">
+      <PostCard post={shown} onOpen={() => onEdit(shown)} onChanged={load} />
+    </div>
+  );
 }
 
 /** A day chosen in the calendar starts at 10 AM. Without one, or once that has passed, it is an hour from now. */
@@ -147,134 +168,187 @@ function PostForm({ post, date, onDone }: { post: Post | null; date: string | nu
     }
   }
 
-  return (
-    <div className="space-y-6 rounded-lg border border-line bg-surface p-5">
-      <div className="max-w-xs">
-        <Select
-          label="Type"
-          name="type"
-          disabled={isUploading}
-          options={postTypeLabels}
-          value={type}
-          onChange={(event) => changeType(event.target.value as PostType)}
-        />
-      </div>
+  const canAdd = type === "CAROUSEL" ? media.items.length < 10 : media.items.length === 0;
+  function addFiles(files: File[]) {
+    if (!canAdd || files.length === 0) return;
+    media.add(type === "CAROUSEL" ? files : files.slice(0, 1));
+    setFields({});
+  }
 
-      <section aria-label="Files">
-        <h2 className="font-medium">{type === "CAROUSEL" ? "Files" : "File"}</h2>
-        <p className="mt-1 text-muted">{hints[type]}</p>
-        <ul className="mt-3 space-y-3">
-          {media.items.map((item, index) => (
-            <MediaRow
-              key={item.key}
-              item={item}
-              canMoveUp={index > 0}
-              canMoveDown={index < media.items.length - 1}
-              onMove={(step) => media.move(index, step)}
-              onRemove={() => media.remove(item.key)}
-              onRetry={() => media.retry(item)}
-            />
-          ))}
-        </ul>
-        {(type === "CAROUSEL" ? media.items.length < 10 : media.items.length === 0) && (
-          <label className="mt-3 inline-block cursor-pointer rounded-md border border-line px-4 py-2 font-medium focus-within:outline-2 hover:bg-background">
-            {type === "CAROUSEL" ? "Add files" : "Choose file"}
-            <input
-              type="file"
-              className="sr-only"
-              accept="image/jpeg,image/png,video/mp4,video/quicktime"
-              multiple={type === "CAROUSEL"}
-              onChange={(event) => {
-                media.add([...(event.target.files ?? [])]);
-                event.target.value = ""; // So that the same file can be chosen again.
-                setFields({});
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:gap-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="flex min-w-0 flex-col gap-5">
+        <Card title="Type">
+          <div role="group" aria-label="Type" className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            {(Object.keys(postTypeLabels) as PostType[]).map((option) => (
+              <button
+                key={option}
+                type="button"
+                disabled={isUploading}
+                aria-pressed={option === type}
+                onClick={() => changeType(option)}
+                className={`flex min-h-14 items-center justify-center gap-2 rounded-3xl border-2 font-semibold disabled:opacity-60 ${option === type ? "border-accent bg-accent-soft text-accent-deep" : "border-line bg-surface hover:bg-sunk"}`}
+              >
+                <Icon name={postTypeIcons[option]} />
+                {postTypeLabels[option]}
+              </button>
+            ))}
+          </div>
+          <p className="text-muted">{hints[type]}</p>
+        </Card>
+
+        <Card title={type === "CAROUSEL" ? "Files" : "File"}>
+          <ul className="flex flex-col gap-2 empty:hidden">
+            {media.items.map((item, index) => (
+              <MediaRow
+                key={item.key}
+                item={item}
+                canMoveUp={index > 0}
+                canMoveDown={index < media.items.length - 1}
+                onMove={(step) => media.move(index, step)}
+                onRemove={() => media.remove(item.key)}
+                onRetry={() => media.retry(item)}
+              />
+            ))}
+          </ul>
+          {canAdd && <FilePicker isMultiple={type === "CAROUSEL"} onFiles={addFiles} />}
+          {fields.media && <ErrorText>{fields.media}</ErrorText>}
+        </Card>
+
+        {!isStory && (
+          <>
+            <CaptionHelper
+              postType={type}
+              hasCaption={Boolean(caption.trim())}
+              hasFirstComment={Boolean(firstComment.trim())}
+              onUse={(text) => {
+                setCaption(text.caption);
+                if (text.firstComment !== undefined) setFirstComment(text.firstComment);
               }}
             />
-          </label>
+            <Card title="Caption">
+              <Textarea
+                label="Caption text"
+                name="caption"
+                rows={4}
+                value={caption}
+                hint={`${caption.length} of ${MAX_CAPTION_CHARS} characters, ${countHashtags(caption) + countHashtags(firstComment)} of 30 hashtags with the first comment.`}
+                error={fields.caption}
+                onChange={(event) => setCaption(event.target.value)}
+              />
+            </Card>
+            <Card title="First comment (optional)">
+              <Textarea
+                label="First comment text"
+                name="firstComment"
+                rows={2}
+                value={firstComment}
+                hint="PingBack adds it right after publishing, for example with hashtags. You can pin it in the Instagram app."
+                error={fields.firstComment}
+                onChange={(event) => setFirstComment(event.target.value)}
+              />
+            </Card>
+          </>
         )}
-        {fields.media && <p className="mt-2 text-danger">{fields.media}</p>}
-      </section>
 
-      {!isStory && (
-        <>
-          <CaptionHelper
-            postType={type}
-            hasCaption={Boolean(caption.trim())}
-            hasFirstComment={Boolean(firstComment.trim())}
-            onUse={(text) => {
-              setCaption(text.caption);
-              if (text.firstComment !== undefined) setFirstComment(text.firstComment);
-            }}
-          />
-          <Textarea
-            label="Caption"
-            name="caption"
-            rows={5}
-            value={caption}
-            hint={`${caption.length} of ${MAX_CAPTION_CHARS} characters, ${countHashtags(caption) + countHashtags(firstComment)} of 30 hashtags with the first comment.`}
-            error={fields.caption}
-            onChange={(event) => setCaption(event.target.value)}
-          />
-          <Textarea
-            label="First comment (optional)"
-            name="firstComment"
-            rows={2}
-            value={firstComment}
-            hint="PingBack adds it right after publishing, for example with hashtags. You can pin it in the Instagram app."
-            error={fields.firstComment}
-            onChange={(event) => setFirstComment(event.target.value)}
-          />
-        </>
-      )}
+        <Card title="When">
+          <div role="radiogroup" aria-label="When" className="-my-2 flex flex-col">
+            {([["now", "Now"], ["later", "At a set time"]] as const).map(([value, text]) => (
+              <Choice
+                key={value}
+                type="radio"
+                name="when"
+                value={value}
+                label={text}
+                checked={when === value}
+                onChange={() => {
+                  setWhen(value);
+                  setAsking(false);
+                }}
+              />
+            ))}
+          </div>
+          {when === "later" && (
+            <Input
+              label="Date and time (IST)"
+              name="scheduledAt"
+              type="datetime-local"
+              value={time}
+              hint="It goes live within about 3 minutes of this time. Videos can take longer."
+              error={fields.scheduledAt}
+              onChange={(event) => setTime(event.target.value)}
+            />
+          )}
+        </Card>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Select
-          label="When"
-          name="when"
-          options={{ now: "Now", later: "At a set time" }}
-          value={when}
+        <section aria-label="Save or publish" className="flex flex-col gap-3 rounded-4xl bg-surface p-5 lg:p-7">
+          {error && <Notice tone="error">{error}</Notice>}
+          {asking ? (
+            <ConfirmBox
+              question="Publish this on Instagram now?"
+              yes={busy ? "Saving..." : "Yes, publish"}
+              no="Not yet"
+              look="primary"
+              busy={busy || isUploading}
+              onYes={() => save("publish")}
+              onNo={() => setAsking(false)}
+            >
+              Everyone can see it.
+            </ConfirmBox>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button icon={when === "now" ? undefined : "clock"} disabled={busy || isUploading} onClick={askOrSchedule}>
+                {busy ? "Saving..." : when === "now" ? "Publish now" : "Schedule"}
+              </Button>
+              <Button look="secondary" disabled={busy || isUploading} onClick={() => save("draft")}>
+                Save as draft
+              </Button>
+            </div>
+          )}
+          {isUploading && <p className="text-muted">Wait for the upload to finish.</p>}
+        </section>
+      </div>
+      <PhonePreview type={type} items={media.items} caption={caption} firstComment={firstComment} />
+    </div>
+  );
+}
+
+function FilePicker({ isMultiple, onFiles }: { isMultiple: boolean; onFiles: (files: File[]) => void }) {
+  const [isOver, setIsOver] = useState(false);
+  return (
+    <div
+      onDragOver={(event) => {
+        event.preventDefault();
+        setIsOver(true);
+      }}
+      onDragLeave={() => setIsOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setIsOver(false);
+        onFiles([...event.dataTransfer.files]);
+      }}
+      className={`flex flex-wrap items-center gap-3 rounded-3xl border-2 border-dashed p-4 ${isOver ? "border-accent bg-accent-soft" : "border-field"}`}
+    >
+      <label
+        className={buttonClass(
+          "secondary",
+          "cursor-pointer px-5 has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+        )}
+      >
+        <Icon name="upload" className="size-4" />
+        {isMultiple ? "Add files" : "Choose file"}
+        <input
+          type="file"
+          className="sr-only"
+          accept="image/jpeg,image/png,video/mp4,video/quicktime"
+          multiple={isMultiple}
           onChange={(event) => {
-            setWhen(event.target.value as "now" | "later");
-            setAsking(false);
+            onFiles([...(event.target.files ?? [])]);
+            event.target.value = ""; // So that the same file can be chosen again.
           }}
         />
-        {when === "later" && (
-          <Input
-            label="Date and time (IST)"
-            name="scheduledAt"
-            type="datetime-local"
-            value={time}
-            hint="It goes live within about 3 minutes of this time. Videos can take longer."
-            error={fields.scheduledAt}
-            onChange={(event) => setTime(event.target.value)}
-          />
-        )}
-      </div>
-
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex flex-wrap items-center gap-3">
-        {asking ? (
-          <>
-            <p>Publish this on Instagram now? Everyone can see it.</p>
-            <Button disabled={busy || isUploading} onClick={() => save("publish")}>
-              {busy ? "Saving..." : "Yes, publish"}
-            </Button>
-            <Button look="secondary" disabled={busy} onClick={() => setAsking(false)}>
-              Not yet
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button disabled={busy || isUploading} onClick={askOrSchedule}>
-              {busy ? "Saving..." : when === "now" ? "Publish now" : "Schedule"}
-            </Button>
-            <Button look="secondary" disabled={busy || isUploading} onClick={() => save("draft")}>
-              Save as draft
-            </Button>
-            {isUploading && <p className="text-muted">Wait for the upload to finish.</p>}
-          </>
-        )}
-      </div>
+      </label>
+      <span className="text-muted">or drop {isMultiple ? "files" : "a file"} here</span>
     </div>
   );
 }
@@ -290,33 +364,45 @@ type RowProps = {
 
 function MediaRow({ item, canMoveUp, canMoveDown, onMove, onRemove, onRetry }: RowProps) {
   return (
-    <li className="flex flex-wrap items-center gap-4">
-      <PostPreview media={item.kind && { url: item.url, kind: item.kind }} />
-      <div className="min-w-0 flex-1 basis-48">
-        <p className="break-words font-medium">{item.name}</p>
-        <p role="status" className={item.problem ? "text-danger" : "text-muted"}>
-          {item.problem ?? item.note}
-        </p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {canMoveUp && (
-            <Button look="secondary" className="py-1" aria-label={`Move up: ${item.name}`} onClick={() => onMove(-1)}>
-              Up
-            </Button>
+    <li className="flex flex-col gap-2 rounded-3xl border border-line p-3">
+      <div className="flex items-center gap-3">
+        <Thumbnail className="size-16" media={item.kind && { url: item.url, kind: item.kind }} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold">{item.name}</p>
+          <div role="status">
+            {item.problem ? (
+              <ErrorText>{item.problem}</ErrorText>
+            ) : item.state === "ready" ? (
+              <p className="flex items-start gap-1.5 text-sm font-medium text-ok">
+                <Icon name="check" className="mt-0.5 size-4" />
+                {item.note}
+              </p>
+            ) : (
+              <p className="text-sm text-muted">{item.note}</p>
+            )}
+          </div>
+          {item.percent !== undefined && (
+            <div aria-hidden className="mt-1 h-1.5 overflow-hidden rounded-full bg-sunk">
+              <div className="h-full rounded-full bg-accent" style={{ width: `${item.percent}%` }} />
+            </div>
           )}
-          {canMoveDown && (
-            <Button look="secondary" className="py-1" aria-label={`Move down: ${item.name}`} onClick={() => onMove(1)}>
-              Down
-            </Button>
-          )}
-          {item.state === "failed" && item.prepared && (
-            <Button look="secondary" className="py-1" onClick={onRetry}>
-              Upload again
-            </Button>
-          )}
-          <Button look="secondary" className="py-1" aria-label={`Remove: ${item.name}`} onClick={onRemove}>
-            Remove
-          </Button>
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {(canMoveUp || canMoveDown) && (
+          <>
+            <MoveButton icon="up" label={`Move up: ${item.name}`} disabled={!canMoveUp} onClick={() => onMove(-1)} />
+            <MoveButton icon="down" label={`Move down: ${item.name}`} disabled={!canMoveDown} onClick={() => onMove(1)} />
+          </>
+        )}
+        {item.state === "failed" && item.prepared && (
+          <Button look="secondary" icon="retry" onClick={onRetry}>
+            Upload again
+          </Button>
+        )}
+        <Button look="quiet" icon="bin" className="px-3" aria-label={`Remove: ${item.name}`} onClick={onRemove}>
+          Remove
+        </Button>
       </div>
     </li>
   );

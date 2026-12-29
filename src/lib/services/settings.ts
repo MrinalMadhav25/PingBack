@@ -10,7 +10,7 @@ import { visibleFailedJobs } from "@/lib/services/overview";
 
 /** Everything the Settings page shows. The token itself is never selected. */
 export async function getSettings() {
-  const [account, state, failedJobs] = await Promise.all([
+  const [account, state, failedJobs, waitingChats] = await Promise.all([
     db().instagramAccount.findFirst({
       select: {
         igUserId: true,
@@ -35,6 +35,7 @@ export async function getSettings() {
       take: 20,
       select: { id: true, type: true, attempts: true, lastError: true, finishedAt: true },
     }),
+    db().conversation.count({ where: { needsAttention: true } }),
   ]);
   return {
     mode: env().INSTAGRAM_MODE,
@@ -44,6 +45,8 @@ export async function getSettings() {
     lastTickAt: state?.lastTickAt ?? null,
     lastTickError: state?.lastError ?? null,
     failedJobs,
+    /** For the number beside Inbox in the menu. */
+    waitingChats,
   };
 }
 

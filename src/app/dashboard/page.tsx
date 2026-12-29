@@ -1,10 +1,10 @@
 import { HomeView } from "@/components/home/home-view";
+import { Page } from "@/components/ui";
 
 export default function DashboardPage() {
   return (
-    <>
-      <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
+    <Page title="Home">
       <HomeView />
-    </>
+    </Page>
   );
 }

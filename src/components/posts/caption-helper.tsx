@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Button, Notice, Select, Textarea } from "@/components/ui";
+import { Button, ConfirmBox, Notice, Select, Textarea } from "@/components/ui";
+import { Icon } from "@/components/ui/icon";
 import type { PostType } from "@/generated/prisma/enums";
 import { captionLanguages, captionTones } from "@/lib/caption-input";
 import { api, ClientApiError } from "@/lib/client-api";
@@ -65,82 +66,96 @@ export function CaptionHelper({ postType, hasCaption, hasFirstComment, onUse }: 
     setUsed(index);
   }
 
-  if (!open) {
-    return (
-      <Button look="secondary" onClick={() => setOpen(true)}>
-        Get caption ideas
-      </Button>
-    );
-  }
   return (
-    <section aria-label="Caption ideas" className="space-y-4 rounded-md border border-line p-4">
-      <div className="flex items-center justify-between gap-4">
-        <h2 className="font-medium">Caption ideas</h2>
-        <button type="button" onClick={() => setOpen(false)} className="text-muted hover:underline">
-          Hide
-        </button>
+    <section aria-label="Caption ideas" className="flex flex-col gap-4 rounded-4xl bg-accent-soft p-5 lg:p-7">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-xl font-bold text-accent-deep">
+          <Icon name="sparkle" />
+          Caption ideas
+        </h2>
+        {open ? (
+          <button type="button" onClick={() => setOpen(false)} className="min-h-11 rounded-full px-5 font-semibold text-accent-deep hover:bg-surface">
+            Hide
+          </button>
+        ) : (
+          <Button onClick={() => setOpen(true)}>Get caption ideas</Button>
+        )}
       </div>
-      <Textarea
-        label="What is the post about?"
-        name="description"
-        rows={2}
-        maxLength={500}
-        value={description}
-        hint="For example: chocolate truffle cake for a birthday, with gold leaf. The AI cannot see your photo."
-        error={problem}
-        onChange={(event) => setDescription(event.target.value)}
-      />
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Select label="Language" name="language" options={captionLanguages} value={language} onChange={(event) => setLanguage(event.target.value)} />
-        <Select label="Tone" name="tone" options={captionTones} value={tone} onChange={(event) => setTone(event.target.value)} />
-        <Select
-          label="Hashtags"
-          name="place"
-          options={places}
-          value={place}
-          onChange={(event) => {
-            setPlace(event.target.value as Place);
-            setAsking(null);
-            setUsed(null);
-          }}
-        />
-      </div>
-      {error && <Notice tone="error">{error}</Notice>}
-      <Button look={options.length > 0 ? "secondary" : "primary"} disabled={busy} onClick={suggest}>
-        {busy ? "Writing..." : options.length > 0 ? "Suggest others" : "Suggest captions"}
-      </Button>
-      <ul className={`space-y-3 ${busy ? "opacity-50" : ""}`}>
-        {options.map(({ caption, hashtags }, index) => (
-          <li key={index} className="rounded-md border border-line bg-background p-3">
-            <p className="whitespace-pre-wrap break-words">{caption}</p>
-            <p className="mt-2 break-words text-muted">{hashtags.map((tag) => `#${tag}`).join(" ")}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {asking === index ? (
-                <>
-                  <p>Replace the {replaces} you already have?</p>
-                  <Button className="py-1" onClick={() => use(index)}>
-                    Yes, replace
-                  </Button>
-                  <Button look="secondary" className="py-1" onClick={() => setAsking(null)}>
-                    Keep mine
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  look="secondary"
-                  className="py-1"
-                  disabled={busy}
-                  aria-label={`Use caption ${index + 1}`}
-                  onClick={() => (replaces ? setAsking(index) : use(index))}
-                >
-                  Use this
-                </Button>
-              )}
-              {used === index && <p role="status" className="text-success">Added below. You can edit it.</p>}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {open && (
+        <>
+          <Textarea
+            label="What is the post about?"
+            name="description"
+            rows={2}
+            maxLength={500}
+            value={description}
+            hint="For example: chocolate truffle cake for a birthday, with gold leaf. The AI cannot see your photo."
+            error={problem}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
+            <Select label="Language" name="language" options={captionLanguages} value={language} onChange={(event) => setLanguage(event.target.value)} />
+            <Select label="Tone" name="tone" options={captionTones} value={tone} onChange={(event) => setTone(event.target.value)} />
+            <Select
+              label="Hashtags"
+              name="place"
+              options={places}
+              value={place}
+              onChange={(event) => {
+                setPlace(event.target.value as Place);
+                setAsking(null);
+                setUsed(null);
+              }}
+            />
+          </div>
+          {error && <Notice tone="error">{error}</Notice>}
+          <Button
+            look={options.length > 0 ? "secondary" : "primary"}
+            icon={options.length > 0 && !busy ? "retry" : undefined}
+            className="self-start px-5"
+            disabled={busy}
+            onClick={suggest}
+          >
+            {busy ? "Writing..." : options.length > 0 ? "Suggest others" : "Suggest captions"}
+          </Button>
+          <ul className={`grid grid-cols-[minmax(0,1fr)] gap-3 empty:hidden 2xl:grid-cols-3 ${busy ? "opacity-50" : ""}`}>
+            {options.map(({ caption, hashtags }, index) => (
+              <li key={index} className="flex min-w-0 flex-col gap-2 rounded-3xl bg-surface p-4">
+                <p className="break-words whitespace-pre-wrap">{caption}</p>
+                <p className="break-words text-accent">{hashtags.map((tag) => `#${tag}`).join(" ")}</p>
+                <div className="mt-auto flex flex-col items-start gap-2">
+                  {asking === index ? (
+                    <ConfirmBox
+                      question={`Replace the ${replaces} you already have?`}
+                      yes="Yes, replace"
+                      no="Keep mine"
+                      look="primary"
+                      busy={busy}
+                      onYes={() => use(index)}
+                      onNo={() => setAsking(null)}
+                    />
+                  ) : (
+                    <Button
+                      look="secondary"
+                      disabled={busy}
+                      aria-label={`Use caption ${index + 1}`}
+                      onClick={() => (replaces ? setAsking(index) : use(index))}
+                    >
+                      Use this
+                    </Button>
+                  )}
+                  {used === index && (
+                    <p role="status" className="flex items-center gap-2 font-semibold text-ok">
+                      <Icon name="check" />
+                      Added below. You can edit it.
+                    </p>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

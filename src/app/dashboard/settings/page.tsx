@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { SettingsView } from "@/components/settings/settings-view";
+import { Page } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Settings | PingBack" };
 
 export default function SettingsPage() {
   return (
-    <>
-      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+    <Page title="Settings">
       <SettingsView />
-    </>
+    </Page>
   );
 }

@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import { ActivityView } from "@/components/activity/activity-view";
+import { Page } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Activity | PingBack" };
 
 export default function ActivityPage() {
   return (
-    <>
-      <h1 className="text-2xl font-semibold tracking-tight">Activity</h1>
-      <p className="mt-1 text-sm text-muted">Comments from other people, and what PingBack did.</p>
+    <Page title="Activity" intro="Comments from other people, and what PingBack did.">
       <ActivityView />
-    </>
+    </Page>
   );
 }

@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { nameOf, quietReason } from "@/components/inbox/chat-list";
 import { ReplyBox } from "@/components/inbox/reply-box";
-import { Button, Notice } from "@/components/ui";
+import { LeadBadge } from "@/components/leads/lead-parts";
+import { BackButton, Button, buttonClass, ErrorText, Notice } from "@/components/ui";
+import { Icon } from "@/components/ui/icon";
 import { refreshNow, usePolling } from "@/components/use-polling";
-import { leadStatusLabels } from "@/config/labels";
 import { api, type Json } from "@/lib/client-api";
 import type { ChatThread as Thread } from "@/lib/services/inbox";
 import { formatIst } from "@/lib/time";
@@ -44,16 +45,16 @@ export function ChatThread({ id, onBack }: { id: string; onBack: () => void }) {
   }
 
   const back = (
-    <button type="button" onClick={onBack} className="mb-3 text-muted hover:underline md:hidden">
-      Back to all chats
-    </button>
+    <div className="lg:hidden">
+      <BackButton onClick={onBack}>Back to all chats</BackButton>
+    </div>
   );
   if (!loaded) {
     return (
-      <>
+      <div className="flex flex-col gap-3 p-3 lg:p-6">
         {back}
-        {error ? <Notice tone="error">{error}</Notice> : <p>Loading...</p>}
-      </>
+        {error ? <Notice tone="error">{error}</Notice> : <p role="status">Loading...</p>}
+      </div>
     );
   }
 
@@ -61,71 +62,100 @@ export function ChatThread({ id, onBack }: { id: string; onBack: () => void }) {
   const quiet = quietReason(chat);
   return (
     <>
-      {back}
-      <div className="rounded-lg border border-line bg-surface">
-        <header className="flex flex-wrap items-center gap-3 border-b border-line p-4">
-          <div className="min-w-0 flex-1 basis-48">
-            <h2 className="font-semibold break-words">{nameOf(chat)}</h2>
-            <p className={quiet ? "text-warning" : "text-success"}>
-              {quiet ? `Bot is quiet. ${quiet}` : "Bot is active in this chat"}
-            </p>
-          </div>
+      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 lg:px-6 lg:pt-5">
+        <div className="flex w-full items-center justify-between lg:order-2 lg:w-auto">
+          {back}
           {chat.instagramUrl && (
             <a
               href={chat.instagramUrl}
               target="_blank"
               rel="noreferrer"
-              className="rounded-md border border-line px-4 py-2 font-medium hover:bg-background"
+              className={buttonClass("secondary", "whitespace-nowrap max-lg:border-0 max-lg:px-2 max-lg:text-accent lg:px-5")}
             >
+              <Icon name="external" className="size-4" />
               Open in Instagram
             </a>
           )}
-          <Button look="secondary" disabled={busy} onClick={() => change({ botPaused: !quiet })}>
-            {quiet ? "Resume in this chat" : "Pause in this chat"}
-          </Button>
-        </header>
-        {(error || (chat.needsAttention && !chat.botPaused)) && (
-          <div className="space-y-3 p-4">
-            {error && <Notice tone="error">{error}</Notice>}
-            {chat.needsAttention && !chat.botPaused && (
-              <div className="flex flex-wrap items-center gap-3">
-                <p className="min-w-0 flex-1 basis-48 text-danger">This chat needs a look from you.</p>
-                <Button look="secondary" disabled={busy} onClick={() => change({ needsAttention: false })}>
-                  Mark as done
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-        <MessageList messages={messages} />
-        <ReplyBox path={path} windowClosesAt={chat.windowClosesAt} loadedAt={loaded.at} willPause={!chat.botPaused} />
-      </div>
-      {lead && (
-        <section className="mt-6 rounded-lg border border-line bg-surface p-4">
-          <div className="flex flex-wrap items-baseline gap-3">
-            <h3 className="font-semibold">Customer details</h3>
-            <span className="text-muted">Status: {leadStatusLabels[lead.status]}</span>
-            <Link href={`/dashboard/leads?lead=${encodeURIComponent(lead.id)}`} className="underline">
-              Edit lead
-            </Link>
-          </div>
-          {lead.details.length === 0 ? (
-            <p className="mt-2 text-muted">No details yet.</p>
-          ) : (
-            <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">
-              {lead.details.map(({ label, value }) => (
-                <div key={label} className="contents">
-                  <dt className="text-muted">{label}</dt>
-                  <dd className="break-words">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </section>
+        </div>
+        <div className="min-w-0 flex-1 basis-40 lg:order-1">
+          <h2 className="truncate text-xl leading-tight font-bold lg:text-2xl lg:leading-tight">{nameOf(chat)}</h2>
+          <p className={`text-sm leading-tight font-medium lg:text-base ${quiet ? "text-warn" : "text-ok"}`}>
+            {quiet ? `Bot is quiet. ${quiet}` : "Bot is active in this chat"}
+          </p>
+        </div>
+        <Button
+          look="secondary"
+          icon={quiet ? "play" : "pause"}
+          className="px-4 whitespace-nowrap lg:order-3 lg:px-5"
+          disabled={busy}
+          onClick={() => change({ botPaused: !quiet })}
+        >
+          {quiet ? "Resume in this chat" : "Pause in this chat"}
+        </Button>
+      </header>
+      {error && (
+        <div className="shrink-0 px-3 pb-2 lg:px-6">
+          <Notice tone="error">{error}</Notice>
+        </div>
       )}
+      {chat.needsAttention && !chat.botPaused && (
+        <div className="mx-3 flex shrink-0 items-center justify-between gap-2 rounded-3xl bg-warn-soft py-2 pr-2 pl-4 text-warn lg:mx-6">
+          <p className="leading-tight font-semibold">This chat needs a look from you.</p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => change({ needsAttention: false })}
+            className="flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-surface px-4 font-semibold text-ink"
+          >
+            <Icon name="check" className="size-4" />
+            Mark as done
+          </button>
+        </div>
+      )}
+      {lead && <CustomerDetails lead={lead} />}
+      <MessageList messages={messages} />
+      <ReplyBox path={path} windowClosesAt={chat.windowClosesAt} loadedAt={loaded.at} willPause={!chat.botPaused} />
     </>
   );
 }
+
+function CustomerDetails({ lead }: { lead: NonNullable<ThreadJson["lead"]> }) {
+  const summary = lead.details.slice(0, 4).map(({ value }) => value);
+  return (
+    <details className="group max-h-1/2 shrink-0 overflow-y-auto border-b border-line px-4 lg:px-6">
+      <summary className="flex min-h-12 list-none items-center gap-2 font-semibold lg:min-h-14">
+        <span className="shrink-0">Customer details</span>
+        <LeadBadge status={lead.status} />
+        <span className="hidden min-w-0 truncate font-normal text-muted lg:block">{summary.join(", ")}</span>
+        <Icon name="chevron" className="ml-auto size-5 group-open:rotate-180" />
+      </summary>
+      {lead.details.length === 0 ? (
+        <p className="text-muted">No details yet.</p>
+      ) : (
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 xl:grid-cols-4">
+          {lead.details.map(({ label, value }) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-sm leading-tight text-muted">{label}</dt>
+              <dd className="font-medium break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <Link
+        href={`/dashboard/leads?lead=${encodeURIComponent(lead.id)}`}
+        className="inline-flex min-h-11 items-center font-semibold text-accent"
+      >
+        Edit lead
+      </Link>
+    </details>
+  );
+}
+
+const senders: Record<MessageJson["sender"], { name: string; side: string; bubble: string }> = {
+  CUSTOMER: { name: "Customer", side: "self-start items-start", bubble: "rounded-bl-md bg-sunk" },
+  BOT: { name: "Bot", side: "self-end items-end", bubble: "rounded-br-md bg-ok-soft text-ok" },
+  HUMAN: { name: "You", side: "self-end items-end", bubble: "rounded-br-md bg-accent text-accent-ink" },
+};
 
 function MessageList({ messages }: { messages: MessageJson[] }) {
   const box = useRef<HTMLUListElement>(null);
@@ -135,26 +165,36 @@ function MessageList({ messages }: { messages: MessageJson[] }) {
   }, [newestId]);
 
   return (
-    <ul ref={box} tabIndex={0} aria-label="Messages" className="max-h-[45vh] space-y-4 overflow-y-auto p-4">
-      {messages.length === 0 && <li className="text-muted">No messages yet.</li>}
+    <ul
+      ref={box}
+      tabIndex={0}
+      aria-label="Messages"
+      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-4 -outline-offset-4 lg:px-6"
+    >
+      {messages.length === 0 && <li className="m-auto text-muted">No messages yet.</li>}
       {messages.map((message) => {
-        const isCustomer = message.sender === "CUSTOMER";
+        const { name, side, bubble } = senders[message.sender];
         return (
-          <li key={message.id} className={`flex flex-col ${isCustomer ? "items-start" : "items-end"}`}>
-            <p className="text-xs text-muted">
-              {isCustomer ? "Customer" : message.sender === "BOT" ? "Bot" : "You"}, {formatIst(message.sentAt)}
+          <li key={message.id} className={`flex max-w-[85%] flex-col gap-1 lg:max-w-[70%] ${side}`}>
+            <p className="flex items-center gap-1.5 text-sm text-muted">
+              {message.sender === "BOT" && <Icon name="bot" className="size-4" />}
+              {name}, {formatIst(message.sentAt)}
             </p>
-            <p
-              className={`mt-1 max-w-[85%] rounded-lg border border-line px-3 py-2 whitespace-pre-wrap break-words ${isCustomer ? "bg-background" : ""}`}
-            >
-              {message.text}
-              {message.attachmentUrl?.startsWith("https://") && (
-                <a href={message.attachmentUrl} target="_blank" rel="noreferrer" className="mt-1 block underline">
-                  Open attachment
-                </a>
-              )}
-            </p>
-            {message.reaction && <p className="mt-1">Reaction: {message.reaction}</p>}
+            {message.text && (
+              <p className={`max-w-full rounded-3xl px-4 py-2 break-words whitespace-pre-wrap ${bubble}`}>{message.text}</p>
+            )}
+            {message.attachmentUrl?.startsWith("https://") && (
+              <a
+                href={message.attachmentUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="flex min-h-11 items-center gap-2 font-semibold text-accent underline underline-offset-4"
+              >
+                <Icon name="attachment" className="size-4" />
+                Open attachment
+              </a>
+            )}
+            {message.reaction && <p className="text-sm">Reaction: {message.reaction}</p>}
             <DeliveryNote message={message} />
           </li>
         );
@@ -166,12 +206,12 @@ function MessageList({ messages }: { messages: MessageJson[] }) {
 function DeliveryNote({ message: { status, error } }: { message: MessageJson }) {
   if (status === "SENT") return null;
   if (status === "PENDING" || status === "SENDING") {
-    return <p className="mt-1 text-xs text-muted">{error ?? "Sending..."}</p>;
+    return <p className="text-sm text-muted">{error ?? "Sending..."}</p>;
   }
   return (
-    <p className="mt-1 text-xs text-danger">
+    <ErrorText tone={status === "UNKNOWN" ? "warn" : "danger"}>
       {status === "UNKNOWN" ? "Not confirmed" : "Not sent"}
       {error && `: ${error}`}
-    </p>
+    </ErrorText>
   );
 }

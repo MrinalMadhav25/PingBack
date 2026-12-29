@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui";
+import { Button, ErrorText } from "@/components/ui";
 import { refreshNow } from "@/components/use-polling";
 import { api } from "@/lib/client-api";
 
@@ -24,15 +24,15 @@ export function RetryButton({ path, body, about }: { path: string; body?: unknow
   }
 
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <Button look="secondary" className="py-1" aria-label={`Retry: ${about}`} disabled={busy} onClick={retry}>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button icon="retry" aria-label={`Retry: ${about}`} disabled={busy} onClick={retry}>
         {busy ? "Retrying..." : "Retry"}
       </Button>
       {error && (
-        <span role="alert" className="text-danger">
-          {error}
-        </span>
+        <div role="alert">
+          <ErrorText>{error}</ErrorText>
+        </div>
       )}
-    </span>
+    </div>
   );
 }

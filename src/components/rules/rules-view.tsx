@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RuleForm } from "@/components/rules/rule-form";
-import { Button, Card, Notice } from "@/components/ui";
+import { matchLabels, RuleForm } from "@/components/rules/rule-form";
+import { Button, ConfirmBox, EmptyState, Loading, Notice, OnOffBadge, Page } from "@/components/ui";
 import { starterRule } from "@/config/starter-rule";
 import { api, type Json } from "@/lib/client-api";
 import type { RuleInput } from "@/lib/rule-input";
@@ -19,8 +19,6 @@ const blankRule: RuleInput = {
   publicReplies: [],
   dmText: "",
 };
-
-const matchLabels = { CONTAINS: "Contains", EXACT_WORD: "Whole word", ANY: "Any comment" };
 
 export function RulesView() {
   const [rules, setRules] = useState<RuleJson[] | null>(null);
@@ -76,93 +74,118 @@ export function RulesView() {
     );
   }
 
+  const hasRules = rules !== null && rules.length > 0;
   return (
-    <div className="mt-6 space-y-6">
+    <Page
+      title="Rules"
+      intro="When a comment matches a rule, PingBack replies publicly and sends one DM. The first match wins."
+      action={
+        hasRules && (
+          <Button icon="plus" onClick={() => setEditing({ id: null, start: blankRule })}>
+            New rule
+          </Button>
+        )
+      }
+    >
       {error && (
-        <div className="space-y-3">
+        <>
           <Notice tone="error">{error}</Notice>
-          <Button look="secondary" onClick={load}>
+          <Button look="secondary" icon="retry" className="self-start px-5" onClick={load}>
             Try again
           </Button>
-        </div>
+        </>
       )}
-      {!rules && !error && <p>Loading...</p>}
+      {!rules && !error && <Loading rows={3} />}
       {rules?.length === 0 && (
-        <Card title="No rules yet">
-          <p>Start with a ready-made price rule, or write your own. A new rule stays off until you turn it on.</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button onClick={() => setEditing({ id: null, start: starterRule })}>Start with the price rule</Button>
-            <Button look="secondary" onClick={() => setEditing({ id: null, start: blankRule })}>
-              Write my own
-            </Button>
-          </div>
-        </Card>
+        <EmptyState
+          icon="bolt"
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => setEditing({ id: null, start: starterRule })}>Start with the price rule</Button>
+              <Button look="secondary" onClick={() => setEditing({ id: null, start: blankRule })}>
+                Write my own
+              </Button>
+            </div>
+          }
+        >
+          <h2 className="text-xl font-bold">No rules yet</h2>
+          <p className="mt-2">
+            Start with a ready-made price rule, or write your own. A new rule stays off until you turn it on.
+          </p>
+        </EmptyState>
       )}
-      {rules && rules.length > 0 && (
-        <>
-          <Button onClick={() => setEditing({ id: null, start: blankRule })}>New rule</Button>
-          <ul className="space-y-4">
-            {rules.map((rule) => (
-              <li key={rule.id} className="rounded-lg border border-line bg-surface p-5 text-sm">
-                <div className="flex flex-wrap items-center gap-3">
-                  <h2 className="min-w-0 break-words text-base font-semibold">{rule.name}</h2>
-                  <span className={rule.enabled ? "text-success" : "text-muted"}>{rule.enabled ? "On" : "Off"}</span>
-                  <div className="ml-auto flex flex-wrap gap-2">
+      {hasRules && (
+        <ol className="flex max-w-5xl flex-col gap-4">
+          {rules.map((rule) => (
+            <li key={rule.id} className="flex gap-4 rounded-4xl bg-surface p-5 lg:p-7">
+              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-accent-soft text-lg font-bold text-accent-deep">
+                <span className="sr-only">Order </span>
+                {rule.priority}
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="min-w-0 text-xl leading-tight font-bold break-words">{rule.name}</h2>
+                  <OnOffBadge isOn={rule.enabled} />
+                </div>
+                <dl className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_12rem]">
+                  <div>
+                    <dt className="text-sm text-muted">{matchLabels[rule.matchType]}</dt>
+                    <dd className="mt-1 flex flex-wrap gap-1.5">
+                      {rule.matchType === "ANY"
+                        ? "No keywords needed"
+                        : rule.keywords.map((keyword) => (
+                            <span key={keyword} className="max-w-full rounded-full bg-sunk px-3 py-0.5 break-words">
+                              {keyword}
+                            </span>
+                          ))}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-muted">Posts</dt>
+                    <dd className="mt-1 font-medium">{rule.allMedia ? "All posts" : `${rule.mediaIds.length} selected`}</dd>
+                  </div>
+                </dl>
+                {deleting === rule.id ? (
+                  <ConfirmBox
+                    question="Delete this rule?"
+                    yes="Yes, delete"
+                    no="Keep it"
+                    busy={busy}
+                    onYes={() => change(() => api(`/api/rules/${rule.id}`, { method: "DELETE" }))}
+                    onNo={() => setDeleting(null)}
+                  >
+                    Its past activity stays in the log.
+                  </ConfirmBox>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
                     <Button
-                      look="secondary"
+                      look={rule.enabled ? "secondary" : "primary"}
                       disabled={busy}
                       onClick={() =>
-                        change(() =>
-                          api(`/api/rules/${rule.id}`, { method: "PATCH", body: { enabled: !rule.enabled } }),
-                        )
+                        change(() => api(`/api/rules/${rule.id}`, { method: "PATCH", body: { enabled: !rule.enabled } }))
                       }
                     >
                       {rule.enabled ? "Turn off" : "Turn on"}
                     </Button>
                     <Button
                       look="secondary"
+                      icon="pencil"
                       disabled={busy}
                       onClick={() => setEditing({ id: rule.id, start: toInput(rule) })}
                     >
                       Edit
                     </Button>
-                    <Button look="danger" disabled={busy} onClick={() => setDeleting(rule.id)}>
+                    <Button look="quiet" className="px-3" disabled={busy} onClick={() => setDeleting(rule.id)}>
                       Delete
                     </Button>
                   </div>
-                </div>
-                <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1">
-                  <dt className="text-muted">Matches</dt>
-                  <dd className="break-words">
-                    {matchLabels[rule.matchType]}
-                    {rule.matchType !== "ANY" && `: ${rule.keywords.join(", ")}`}
-                  </dd>
-                  <dt className="text-muted">Posts</dt>
-                  <dd>{rule.allMedia ? "All posts" : `${rule.mediaIds.length} selected`}</dd>
-                  <dt className="text-muted">Order</dt>
-                  <dd>{rule.priority}</dd>
-                </dl>
-                {deleting === rule.id && (
-                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4" role="alert">
-                    <p className="mr-2">Delete this rule? Its past activity stays in the log.</p>
-                    <Button
-                      look="danger"
-                      disabled={busy}
-                      onClick={() => change(() => api(`/api/rules/${rule.id}`, { method: "DELETE" }))}
-                    >
-                      Yes, delete
-                    </Button>
-                    <Button look="secondary" disabled={busy} onClick={() => setDeleting(null)}>
-                      Keep it
-                    </Button>
-                  </div>
                 )}
-              </li>
-            ))}
-          </ul>
-        </>
+              </div>
+            </li>
+          ))}
+        </ol>
       )}
-    </div>
+    </Page>
   );
 }
 

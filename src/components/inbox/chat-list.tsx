@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Notice } from "@/components/ui";
-import { usePolling } from "@/components/use-polling";
+import { Badge, Loading, Notice, RefreshFailed } from "@/components/ui";
+import { usePolledData } from "@/components/use-polling";
 import { endLabels, pauseLabels } from "@/config/labels";
 import { api, type Json } from "@/lib/client-api";
 import type { ChatFilter, ChatListItem } from "@/lib/services/inbox";
@@ -23,61 +22,57 @@ export function quietReason(chat: Pick<Chat, "botPaused" | "pauseReason" | "clos
 type Props = { filter: Filter; query: string; openId: string | null; onOpen: (id: string) => void };
 
 export function ChatList({ filter, query, openId, onOpen }: Props) {
-  const [chats, setChats] = useState<Chat[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const params = new URLSearchParams({ filter, q: query });
+  const { data, at, error } = usePolledData(() => api<{ items: Chat[] }>(`/api/conversations?${params}`), 5_000);
 
-  usePolling(async () => {
-    try {
-      const params = new URLSearchParams({ filter, q: query });
-      setChats((await api<{ items: Chat[] }>(`/api/conversations?${params}`)).items);
-      setError(null);
-    } catch (reason) {
-      setError((reason as Error).message);
-    }
-  }, 5_000);
-
+  if (!data) return error ? <Notice tone="error">{error}</Notice> : <Loading rows={5} />;
   return (
-    <div className="mt-4">
-      {error && <Notice tone="error">{error}</Notice>}
-      {!chats && !error && <p>Loading...</p>}
-      {chats?.length === 0 && (
-        <p className="text-muted">{query || filter !== "all" ? "No chats match." : "No chats yet."}</p>
+    <>
+      {error && <RefreshFailed error={error} at={at} />}
+      {data.items.length === 0 && (
+        <p className="rounded-3xl bg-surface p-6 text-center text-muted">
+          {query || filter !== "all" ? "No chats match." : "No chats yet."}
+        </p>
       )}
-      {chats && chats.length > 0 && (
-        <ul className="max-h-[70vh] divide-y divide-line overflow-y-auto rounded-lg border border-line bg-surface">
-          {chats.map((chat) => {
-            const quiet = quietReason(chat);
-            return (
-              <li key={chat.id}>
-                <button
-                  type="button"
-                  aria-current={chat.id === openId ? "true" : undefined}
-                  onClick={() => onOpen(chat.id)}
-                  className={`block w-full px-4 py-3 text-left hover:bg-background ${chat.id === openId ? "bg-background" : ""}`}
-                >
-                  <span className="flex items-center gap-2">
-                    <span className={`min-w-0 flex-1 truncate ${chat.unreadCount ? "font-semibold" : "font-medium"}`}>
-                      {nameOf(chat)}
+      <ul className="flex flex-col gap-1">
+        {data.items.map((chat) => {
+          const quiet = quietReason(chat);
+          return (
+            <li key={chat.id}>
+              <button
+                type="button"
+                aria-current={chat.id === openId ? "true" : undefined}
+                onClick={() => onOpen(chat.id)}
+                className="flex w-full flex-col gap-0.5 rounded-3xl px-4 py-3 text-left hover:bg-sunk aria-[current=true]:bg-accent-soft"
+              >
+                <span className="flex w-full items-center gap-2">
+                  <strong className="min-w-0 truncate text-lg leading-tight font-semibold">{nameOf(chat)}</strong>
+                  {chat.unreadCount > 0 && (
+                    <span className="ml-auto shrink-0 rounded-full bg-accent px-2 text-sm font-bold text-accent-ink">
+                      {chat.unreadCount}
+                      <span className="sr-only"> unread</span>
                     </span>
-                    {chat.unreadCount > 0 && (
-                      <span className="rounded-full bg-accent px-2 text-xs leading-5 text-white">
-                        {chat.unreadCount}
-                        <span className="sr-only"> unread</span>
-                      </span>
-                    )}
-                  </span>
-                  <span className="mt-0.5 block truncate text-muted">{chat.lastMessagePreview ?? "No messages"}</span>
-                  <span className="mt-1 flex flex-wrap gap-x-3 text-xs">
-                    {chat.needsAttention && <span className="font-medium text-danger">Needs you</span>}
-                    <span className={quiet ? "text-warning" : "text-success"}>{quiet ?? "Bot"}</span>
-                    {chat.lastMessageAt && <span className="text-muted">{formatIst(chat.lastMessageAt)}</span>}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
+                  )}
+                </span>
+                <span className="w-full truncate text-muted">{chat.lastMessagePreview ?? "No messages"}</span>
+                <span className="mt-1 flex w-full flex-wrap items-center gap-1.5 text-sm">
+                  {chat.needsAttention && (
+                    <span className="rounded-full bg-warn px-3 py-0.5 font-semibold text-surface">Needs you</span>
+                  )}
+                  {quiet ? (
+                    <Badge tone="warn">{quiet}</Badge>
+                  ) : (
+                    <Badge tone="ok" icon="bot">
+                      Bot
+                    </Badge>
+                  )}
+                  {chat.lastMessageAt && <span className="text-muted">{formatIst(chat.lastMessageAt)}</span>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }

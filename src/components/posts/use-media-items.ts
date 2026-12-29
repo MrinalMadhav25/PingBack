@@ -13,6 +13,8 @@ export type EditorItem = {
   /** checked: not uploaded, because it does not fit this type of post. */
   state: "working" | "ready" | "failed" | "checked";
   note: string;
+  /** Set while a file uploads. */
+  percent?: number;
   problem: string | null;
   url: string | null;
   kind?: MediaKind;
@@ -45,10 +47,10 @@ export function useMediaItems(type: PostType, saved: SavedMedia) {
     const done = prepared.wasPng ? "Converted from PNG to JPEG and uploaded" : "Uploaded";
     patch(key, { state: "working", note: "Uploading...", problem: null });
     try {
-      const assetId = await uploadFile(prepared, (percent) => patch(key, { note: `Uploading, ${percent}%` }));
-      patch(key, { state: "ready", note: done, assetId });
+      const assetId = await uploadFile(prepared, (percent) => patch(key, { note: `Uploading, ${percent}%`, percent }));
+      patch(key, { state: "ready", note: done, percent: undefined, assetId });
     } catch (reason) {
-      patch(key, { state: "failed", problem: (reason as Error).message });
+      patch(key, { state: "failed", percent: undefined, problem: (reason as Error).message });
     }
   }
 

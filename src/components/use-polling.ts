@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 const REFRESH = "pingback:refresh";
 
@@ -23,4 +23,22 @@ export function usePolling(run: () => Promise<void> | void, everyMs: number) {
       window.removeEventListener(REFRESH, onTick);
     };
   }, [everyMs]);
+}
+
+/**
+ * Data that reloads by itself. When a refresh fails, the last data stays and `error` says why.
+ * `at` is the time of the last good load.
+ */
+export function usePolledData<T>(load: () => Promise<T>, everyMs: number) {
+  const [state, setState] = useState<{ data: T | null; at: number; error: string | null }>({ data: null, at: 0, error: null });
+  async function reload(run = load) {
+    try {
+      const data = await run();
+      setState({ data, at: Date.now(), error: null });
+    } catch (reason) {
+      setState((current) => ({ ...current, error: (reason as Error).message }));
+    }
+  }
+  usePolling(() => reload(), everyMs);
+  return { ...state, reload };
 }

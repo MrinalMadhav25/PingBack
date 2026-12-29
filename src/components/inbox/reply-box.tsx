@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Button, Notice, Textarea } from "@/components/ui";
+import { useId, useRef, useState } from "react";
+import { Button, Notice } from "@/components/ui";
+import { Icon } from "@/components/ui/icon";
 import { refreshNow } from "@/components/use-polling";
 import { MAX_DM_BYTES } from "@/config/limits";
 import { api } from "@/lib/client-api";
@@ -10,6 +11,7 @@ import { byteLength } from "@/lib/text";
 type Props = { path: string; windowClosesAt: string | null; loadedAt: number; willPause: boolean };
 
 export function ReplyBox({ path, windowClosesAt, loadedAt, willPause }: Props) {
+  const fieldId = useId();
   const [text, setText] = useState("");
   /**
    * Stays the same until a send has a clear result, so a second click cannot send twice.
@@ -22,11 +24,13 @@ export function ReplyBox({ path, windowClosesAt, loadedAt, willPause }: Props) {
   const minutesLeft = windowClosesAt ? Math.floor((Date.parse(windowClosesAt) - loadedAt) / 60_000) : 0;
   if (minutesLeft <= 0) {
     return (
-      <p className="border-t border-line p-4 text-muted">
-        {windowClosesAt
-          ? "The 24-hour window is closed, so PingBack cannot reply until the customer writes again. You can still reply in the Instagram app."
-          : "You can reply here after the customer answers. Until then, use the Instagram app."}
-      </p>
+      <div className="shrink-0 border-t border-line px-3 py-3 lg:px-6 lg:py-4">
+        <p className="rounded-3xl bg-sunk p-4">
+          {windowClosesAt
+            ? "The 24-hour window is closed, so PingBack cannot reply until the customer writes again. You can still reply in the Instagram app."
+            : "You can reply here after the customer answers. Until then, use the Instagram app."}
+        </p>
+      </div>
     );
   }
 
@@ -55,35 +59,52 @@ export function ReplyBox({ path, windowClosesAt, loadedAt, willPause }: Props) {
 
   return (
     <form
-      className="space-y-3 border-t border-line p-4"
+      className="shrink-0 border-t border-line px-3 py-3 lg:px-6 lg:py-4"
       onSubmit={(event) => {
         event.preventDefault();
         void send();
       }}
     >
-      <Textarea
-        label="Your reply"
-        name="reply"
-        rows={3}
-        value={text}
-        disabled={busy}
-        onChange={(event) => {
-          setText(event.target.value);
-          clientId.current = null;
-        }}
-        error={isTooLong ? `${bytes} of ${MAX_DM_BYTES} bytes. Shorten the message.` : undefined}
-        hint={`${bytes} of ${MAX_DM_BYTES} bytes.${willPause ? " Sending pauses the bot in this chat." : ""}`}
-      />
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex flex-wrap items-center gap-3">
-        <p className={`min-w-0 flex-1 ${minutesLeft < 60 ? "text-warning" : "text-muted"}`}>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3">
+        <label htmlFor={fieldId} className="font-semibold">
+          Your reply
+        </label>
+        <p
+          className={`flex items-center gap-1.5 rounded-full px-2 text-sm ${minutesLeft < 60 ? "bg-warn-soft font-semibold text-warn" : ""}`}
+        >
+          <Icon name="clock" className="size-4" />
           Time left to reply: {minutesLeft >= 60 && `${Math.floor(minutesLeft / 60)} h `}
           {minutesLeft % 60} min
         </p>
-        <Button type="submit" disabled={busy || bytes === 0 || isTooLong}>
+      </div>
+      <div className="flex items-end gap-2">
+        <textarea
+          id={fieldId}
+          name="reply"
+          rows={2}
+          value={text}
+          disabled={busy}
+          aria-invalid={isTooLong ? true : undefined}
+          aria-describedby={`${fieldId}-help`}
+          onChange={(event) => {
+            setText(event.target.value);
+            clientId.current = null;
+          }}
+          className={`min-w-0 flex-1 resize-none rounded-2xl bg-surface px-4 py-2 text-base disabled:bg-sunk ${isTooLong ? "border-2 border-danger" : "border border-field"}`}
+        />
+        <Button type="submit" icon="send" className="min-h-12 px-5 text-lg" disabled={busy || bytes === 0 || isTooLong}>
           {busy ? "Sending..." : "Send"}
         </Button>
       </div>
+      <p id={`${fieldId}-help`} className={`mt-1 text-sm ${isTooLong ? "font-semibold text-danger" : "text-muted"}`}>
+        {bytes} of {MAX_DM_BYTES} bytes.
+        {isTooLong ? " Shorten the message." : willPause && " Sending pauses the bot in this chat."}
+      </p>
+      {error && (
+        <div className="mt-3">
+          <Notice tone="error">{error}</Notice>
+        </div>
+      )}
     </form>
   );
 }

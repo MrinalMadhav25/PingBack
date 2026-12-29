@@ -4,13 +4,15 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ChatList, type Filter } from "@/components/inbox/chat-list";
 import { ChatThread } from "@/components/inbox/chat-thread";
+import { Chips, SearchField } from "@/components/ui";
+import { Icon } from "@/components/ui/icon";
 
-const filters: Record<Filter, string> = {
-  all: "All",
-  attention: "Needs you",
-  human: "Bot paused",
-  bot: "Bot active",
-};
+const filters: [Filter, string][] = [
+  ["all", "All"],
+  ["attention", "Needs you"],
+  ["human", "Bot paused"],
+  ["bot", "Bot active"],
+];
 
 /** The open chat is part of the address, so alert emails can link to it and Back works on a phone. */
 export function InboxView() {
@@ -28,38 +30,37 @@ export function InboxView() {
     window.history.pushState(null, "", id ? `/dashboard/inbox?chat=${encodeURIComponent(id)}` : "/dashboard/inbox");
 
   return (
-    <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 text-sm md:grid-cols-[18rem_minmax(0,1fr)]">
-      <section aria-label="Chats" className={chatId ? "hidden md:block" : ""}>
-        <input
-          type="search"
-          aria-label="Search by name"
+    <main className="flex min-h-0 flex-1 lg:gap-5 lg:p-6">
+      <section
+        aria-label="Chats"
+        className={`${chatId ? "hidden lg:flex" : "flex"} w-full min-w-0 flex-col gap-3 px-4 py-5 lg:w-92 lg:shrink-0 lg:overflow-y-auto lg:p-1`}
+      >
+        <h1 className="text-3xl font-bold tracking-tight lg:text-4xl">Inbox</h1>
+        <SearchField
+          label="Search by name"
           placeholder="Search by name"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="w-full rounded-md border border-line bg-surface px-3 py-2"
         />
-        <div role="group" aria-label="Filter" className="mt-3 flex flex-wrap gap-2">
-          {(Object.keys(filters) as Filter[]).map((value) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={filter === value}
-              onClick={() => setFilter(value)}
-              className={`rounded-full border px-3 py-1 ${filter === value ? "border-accent bg-accent text-white" : "border-line bg-surface"}`}
-            >
-              {filters[value]}
-            </button>
-          ))}
-        </div>
+        <Chips label="Filter" compact options={filters} value={filter} onChange={setFilter} />
         <ChatList key={`${filter}:${query}`} filter={filter} query={query} openId={chatId} onOpen={open} />
       </section>
-      <section aria-label="Conversation" className={chatId ? "min-w-0" : "hidden md:block"}>
+      <section
+        aria-label="Conversation"
+        data-open-chat={chatId ? "" : undefined}
+        className={`${chatId ? "flex" : "hidden lg:flex"} min-w-0 flex-1 flex-col overflow-hidden bg-surface lg:rounded-4xl`}
+      >
         {chatId ? (
           <ChatThread key={chatId} id={chatId} onBack={() => open(null)} />
         ) : (
-          <p className="rounded-lg border border-line bg-surface p-6 text-muted">Choose a chat to read it.</p>
+          <div className="m-auto flex flex-col items-center gap-4 p-6 text-center text-lg text-muted">
+            <span className="grid size-16 place-items-center rounded-full bg-accent-soft text-accent-deep">
+              <Icon name="chat" className="size-7" />
+            </span>
+            <p>Choose a chat to read it.</p>
+          </div>
         )}
       </section>
-    </div>
+    </main>
   );
 }

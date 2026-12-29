@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { BarList, DailyChart } from "@/components/analytics/charts";
-import { Notice } from "@/components/ui";
+import { Chips, Loading, Notice } from "@/components/ui";
+import { Icon } from "@/components/ui/icon";
 import { METRICS, RANGES, type Metric, type Range } from "@/lib/analytics";
 import { formatDay } from "@/lib/calendar";
 import { api, type Json } from "@/lib/client-api";
@@ -16,7 +17,6 @@ const labels: Record<Metric, string> = {
   newLeads: "New leads",
   qualified: "Qualified leads",
 };
-const CHARTS = ["inbound", "comments", "newLeads"] as const;
 
 export function AnalyticsView() {
   const [range, setRange] = useState<Range>(30);
@@ -40,63 +40,60 @@ export function AnalyticsView() {
     };
   }, [range]);
 
+  const isOld = loadedRange !== range;
   return (
-    <div className="mt-6 space-y-6 text-sm">
-      <div role="group" aria-label="Period" className="flex flex-wrap gap-2">
-        {RANGES.map((days) => (
-          <button
-            key={days}
-            type="button"
-            aria-pressed={range === days}
-            onClick={() => setRange(days)}
-            className={`rounded-md border px-4 py-2 font-medium ${range === days ? "border-accent bg-accent text-white" : "border-line bg-surface hover:bg-background"}`}
-          >
-            Last {days} days
-          </button>
-        ))}
-      </div>
+    <>
+      <Chips label="Period" options={RANGES.map((days) => [days, `Last ${days} days`] as const)} value={range} onChange={setRange} />
       {error && <Notice tone="error">{error}</Notice>}
-      {!data && !error && <p>Loading...</p>}
+      {!data && !error && <Loading />}
       {data && (
-        <div aria-busy={loadedRange !== range} className={`space-y-6 ${loadedRange !== range ? "opacity-50" : ""}`}>
+        <div aria-busy={isOld} className={`flex flex-col gap-5 lg:gap-6 ${isOld ? "opacity-50" : ""}`}>
           <Numbers data={data} />
         </div>
       )}
-    </div>
+    </>
   );
 }
 
 function Numbers({ data }: { data: Json<Analytics> }) {
   const { totals, daily, funnel, leadsBySource, topRules, handoverReasons } = data;
+  const chart = (metric: Metric) => (
+    <DailyChart title={`${labels[metric]} per day`} points={daily.map((day) => ({ date: day.date, value: day[metric] }))} />
+  );
   const isEmpty = METRICS.every((metric) => totals[metric] === 0);
   return (
     <>
-      <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:gap-3 xl:grid-cols-6">
         {METRICS.map((metric) => (
-          <li key={metric} className="rounded-lg border border-line bg-surface p-4">
-            <span className="block text-2xl font-semibold">{totals[metric]}</span>
-            <span className="text-muted">{labels[metric]}</span>
-          </li>
+          <div key={metric} className="flex flex-col-reverse justify-end rounded-3xl bg-surface px-5 py-4">
+            <dt className="leading-tight text-muted">{labels[metric]}</dt>
+            <dd className="text-3xl leading-tight font-bold tabular-nums">{totals[metric]}</dd>
+          </div>
         ))}
-      </ul>
+      </dl>
       {isEmpty ? (
-        <p className="text-muted">Nothing happened in this period yet. Comments, chats, and leads will appear here.</p>
+        <Notice tone="info">Nothing happened in this period yet. Comments, chats, and leads will appear here.</Notice>
       ) : (
         <>
-          {CHARTS.map((metric) => (
-            <DailyChart key={metric} title={`${labels[metric]} per day`} points={daily.map((day) => ({ date: day.date, value: day[metric] }))} />
-          ))}
-          <details className="rounded-lg border border-line bg-surface p-5">
-            <summary className="cursor-pointer font-semibold">All numbers by day</summary>
-            <div className="mt-3 max-h-96 overflow-auto">
-              <table className="w-full text-right tabular-nums">
-                <thead>
-                  <tr className="text-muted">
-                    <th scope="col" className="py-1 pr-4 text-left font-medium">
+          {chart("inbound")}
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:gap-6 xl:grid-cols-2">
+            {chart("comments")}
+            {chart("newLeads")}
+          </div>
+          <details className="group rounded-4xl bg-surface p-5 lg:p-7">
+            <summary className="flex min-h-11 list-none items-center justify-between text-xl font-bold">
+              All numbers by day
+              <Icon name="chevron" className="size-6 group-open:rotate-180" />
+            </summary>
+            <div tabIndex={0} role="group" aria-label="All numbers by day" className="mt-3 max-h-120 overflow-auto">
+              <table className="w-full min-w-170 table-fixed text-right tabular-nums">
+                <thead className="sticky top-0 bg-surface text-sm text-muted">
+                  <tr>
+                    <th scope="col" className="px-3 py-2 text-left font-semibold">
                       Day
                     </th>
                     {METRICS.map((metric) => (
-                      <th key={metric} scope="col" className="px-2 py-1 font-medium">
+                      <th key={metric} scope="col" className="px-3 py-2 font-semibold">
                         {labels[metric]}
                       </th>
                     ))}
@@ -105,11 +102,11 @@ function Numbers({ data }: { data: Json<Analytics> }) {
                 <tbody>
                   {daily.toReversed().map((day) => (
                     <tr key={day.date} className="border-t border-line">
-                      <th scope="row" className="whitespace-nowrap py-1 pr-4 text-left font-normal">
+                      <th scope="row" className="px-3 py-2 text-left font-medium whitespace-nowrap">
                         {formatDay(day.date)}
                       </th>
                       {METRICS.map((metric) => (
-                        <td key={metric} className="px-2 py-1">
+                        <td key={metric} className="px-3 py-2">
                           {day[metric]}
                         </td>
                       ))}
@@ -119,7 +116,7 @@ function Numbers({ data }: { data: Json<Analytics> }) {
               </table>
             </div>
           </details>
-          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:gap-6 xl:grid-cols-2">
             <BarList
               title="From comment to order"
               note="Customers who commented in this period, and how far each one got."

@@ -4,12 +4,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { PostCard, type Post } from "@/components/posts/post-card";
 import { PostEditor } from "@/components/posts/post-editor";
-import { Button, Notice, Select } from "@/components/ui";
-import { usePolling } from "@/components/use-polling";
+import { Button, Chips, EmptyState, Loading, Notice, Page, RefreshFailed } from "@/components/ui";
+import { usePolledData } from "@/components/use-polling";
 import { postStatusLabels } from "@/config/labels";
 import type { PostStatus } from "@/generated/prisma/enums";
 import { isMonth } from "@/lib/calendar";
 import { api } from "@/lib/client-api";
+
+const filters = [["", "All"], ...(Object.entries(postStatusLabels) as [PostStatus, string][])] as const;
 
 /**
  * The open post is part of the address: ?post=new or ?post=<id>. The calendar adds from=<month>, to
@@ -45,48 +47,35 @@ export function PostsView() {
 }
 
 function PostList({ onOpen }: { onOpen: (id: string) => void }) {
-  const [posts, setPosts] = useState<Post[] | null>(null);
   const [status, setStatus] = useState<PostStatus | "">("");
-  const [error, setError] = useState<string | null>(null);
-
-  async function load() {
-    try {
-      setPosts(await api<Post[]>("/api/posts"));
-      setError(null);
-    } catch (reason) {
-      setError((reason as Error).message);
-    }
-  }
-  usePolling(load, 5_000);
+  const { data: posts, at, error, reload } = usePolledData(() => api<Post[]>("/api/posts"), 5_000);
 
   const shown = posts?.filter((post) => !status || post.status === status);
+  const newPost = (
+    <Button icon="plus" onClick={() => onOpen("new")}>
+      New post
+    </Button>
+  );
   return (
-    <div className="mt-6 space-y-6 text-sm">
-      <div className="flex flex-wrap items-end gap-4">
-        <Button onClick={() => onOpen("new")}>New post</Button>
-        <div className="ml-auto basis-40">
-          <Select
-            label="Show"
-            options={{ "": "All", ...postStatusLabels }}
-            value={status}
-            onChange={(event) => setStatus(event.target.value as PostStatus | "")}
-          />
-        </div>
-      </div>
-      {error && <Notice tone="error">{error}</Notice>}
-      {!shown && !error && <p>Loading...</p>}
-      {shown?.length === 0 && (
-        <p className="text-muted">
-          {status ? "No posts with this status." : "No posts yet. Posts that you publish in the Instagram app are not listed."}
-        </p>
-      )}
-      <ul className="space-y-4">
+    <Page title="Posts" action={newPost}>
+      <Chips label="Status" options={filters} value={status} onChange={setStatus} />
+      {!shown && (error ? <Notice tone="error">{error}</Notice> : <Loading />)}
+      {shown && error && <RefreshFailed error={error} at={at} />}
+      {shown?.length === 0 &&
+        (status ? (
+          <EmptyState icon="image">No posts with this status.</EmptyState>
+        ) : (
+          <EmptyState icon="image" action={newPost}>
+            No posts yet. Posts that you publish in the Instagram app are not listed.
+          </EmptyState>
+        ))}
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:gap-5 xl:grid-cols-2">
         {shown?.map((post) => (
           <li key={post.id}>
-            <PostCard post={post} onOpen={() => onOpen(post.id)} onChanged={load} />
+            <PostCard post={post} onOpen={() => onOpen(post.id)} onChanged={() => reload()} />
           </li>
         ))}
       </ul>
-    </div>
+    </Page>
   );
 }

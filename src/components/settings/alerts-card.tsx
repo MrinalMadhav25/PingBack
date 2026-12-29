@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, Notice } from "@/components/ui";
+import { Badge, Button, Card, Notice, OnOffBadge } from "@/components/ui";
 import { api } from "@/lib/client-api";
 
 type Props = { ready: boolean; enabled: boolean; onChanged: () => Promise<void> };
@@ -34,18 +34,19 @@ export function AlertsCard({ ready, enabled, onChanged }: Props) {
     );
 
   return (
-    <Card title="Email alerts">
-      <p className="font-medium">
-        Alerts: <span className={ready && enabled ? "text-success" : "text-muted"}>{!ready ? "Not set up" : enabled ? "On" : "Off"}</span>
-      </p>
+    <Card title="Email alerts" icon="mail">
+      <div className="flex items-center gap-2">
+        <h3 className="text-lg font-semibold">Alerts</h3>
+        {ready ? <OnOffBadge isOn={enabled} /> : <Badge tone="plain">Not set up</Badge>}
+      </div>
       <p className="text-muted">
         {ready
           ? "You get an email when the bot hands a chat to you, when a lead is qualified, when a post is not published, and when Instagram stops accepting PingBack."
           : "Add RESEND_API_KEY and ALERT_EMAIL_TO, then deploy again."}
       </p>
       {ready && (
-        <div className="mt-4 flex flex-wrap gap-3">
-          <Button look="secondary" disabled={busy} onClick={toggle}>
+        <div className="flex flex-wrap gap-2">
+          <Button look={enabled ? "secondary" : "primary"} disabled={busy} onClick={toggle}>
             {enabled ? "Turn off alerts" : "Turn on alerts"}
           </Button>
           <Button look="secondary" disabled={busy} onClick={sendTest}>
@@ -53,11 +54,7 @@ export function AlertsCard({ ready, enabled, onChanged }: Props) {
           </Button>
         </div>
       )}
-      {result && (
-        <div className="mt-4">
-          <Notice tone={result.tone}>{result.text}</Notice>
-        </div>
-      )}
+      {result && <Notice tone={result.tone}>{result.text}</Notice>}
     </Card>
   );
 }

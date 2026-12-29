@@ -29,3 +29,6 @@ export const formatDay = format({ weekday: "short", day: "numeric", month: "shor
 export const formatShortDay = format({ day: "numeric", month: "short" });
 const formatMonthOf = format({ month: "long", year: "numeric" });
 export const formatMonth = (month: string): string => formatMonthOf(`${month}-01`);
+export const formatWeekday = format({ weekday: "short" });
+/** 3 Jan 2027 */
+export const formatDate = format({ dateStyle: "medium" });

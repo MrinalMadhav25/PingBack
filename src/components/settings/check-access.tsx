@@ -24,10 +24,10 @@ export function CheckAccess({ message, onChecked }: { message: string | null; on
   }
 
   return (
-    <div className="mt-3 space-y-3">
+    <div className="flex flex-col gap-3">
       {message && <Notice tone="error">{message}</Notice>}
       <div className="flex flex-wrap items-center gap-3">
-        <Button look="secondary" disabled={busy} onClick={check}>
+        <Button look="secondary" icon="retry" disabled={busy} onClick={check}>
           {busy ? "Checking..." : "Check now"}
         </Button>
         <span role="status" className="text-muted">

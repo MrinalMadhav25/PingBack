@@ -48,20 +48,29 @@ export function ConnectForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="mt-5 space-y-3 border-t border-line pt-5">
-      <Input
-        label={isConnected ? "Replace the access token" : "Access token"}
-        hint="From the Meta app: API setup with Unified login, Generate access tokens."
-        error={error?.fields.token}
-        type="password"
-        autoComplete="off"
-        value={token}
-        onChange={(event) => setToken(event.target.value)}
-        required
-      />
+    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-0 flex-1 basis-56">
+          <Input
+            label={isConnected ? "Replace the access token" : "Access token"}
+            hint="From the Meta app: API setup with Unified login, Generate access tokens."
+            error={error?.fields.token}
+            type="password"
+            autoComplete="off"
+            value={token}
+            onChange={(event) => setToken(event.target.value)}
+            required
+          />
+        </div>
+        {choices.length === 0 && (
+          <Button type="submit" className="min-h-12 px-5 sm:mt-7.5" disabled={saving || !token.trim()}>
+            {saving ? "Checking..." : isConnected ? "Replace token" : "Connect"}
+          </Button>
+        )}
+      </div>
       {error && !error.fields.token && <Notice tone="error">{error.message}</Notice>}
       {success && <Notice tone="success">{success}</Notice>}
-      {choices.length > 0 ? (
+      {choices.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {choices.map((choice) => (
             <Button key={choice.id} disabled={saving} onClick={() => connect(choice.id)}>
@@ -69,10 +78,6 @@ export function ConnectForm({
             </Button>
           ))}
         </div>
-      ) : (
-        <Button type="submit" disabled={saving || !token.trim()}>
-          {saving ? "Checking..." : isConnected ? "Replace token" : "Connect"}
-        </Button>
       )}
     </form>
   );
