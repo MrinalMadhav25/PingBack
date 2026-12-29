@@ -64,7 +64,7 @@ function instagramUrl(threadId: string | null, username: string | null): string 
 
 type Account = Pick<InstagramAccount, "id" | "aiRepliesSince">;
 
-export async function listChats(account: Account, { filter, q }: { filter: ChatFilter; q: string }) {
+export async function listChats(account: Account, { filter, q, take = MAX_CHATS }: { filter: ChatFilter; q: string; take?: number }) {
   const contains = { contains: q, mode: "insensitive" as const };
   const items = await db().conversation.findMany({
     where: {
@@ -72,7 +72,7 @@ export async function listChats(account: Account, { filter, q }: { filter: ChatF
       contact: { accountId: account.id, ...(q && { OR: [{ username: contains }, { displayName: contains }] }) },
     },
     orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } },
-    take: MAX_CHATS,
+    take,
     select: chatFields,
   });
   return { items: items.map((chat) => toChat(chat, account.aiRepliesSince)) };

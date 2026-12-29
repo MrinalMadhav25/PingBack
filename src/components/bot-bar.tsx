@@ -48,7 +48,7 @@ export function BotBar() {
       {(asking || !botEnabled || error) && (
         <div
           role="status"
-          className="order-last flex basis-full flex-wrap items-center gap-3 rounded-md border border-danger px-3 py-2 text-sm"
+          className="order-last flex basis-full flex-wrap items-center gap-3 rounded-md border border-danger px-3 py-2 text-sm lg:basis-auto"
         >
           {error && <p className="basis-full text-danger">{error}</p>}
           {botEnabled ? (

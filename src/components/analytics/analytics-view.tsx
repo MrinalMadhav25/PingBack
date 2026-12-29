@@ -71,7 +71,7 @@ function Numbers({ data }: { data: Json<Analytics> }) {
   const isEmpty = METRICS.every((metric) => totals[metric] === 0);
   return (
     <>
-      <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
+      <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         {METRICS.map((metric) => (
           <li key={metric} className="rounded-lg border border-line bg-surface p-4">
             <span className="block text-2xl font-semibold">{totals[metric]}</span>

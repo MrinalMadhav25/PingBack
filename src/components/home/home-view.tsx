@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { HomeBlocks } from "@/components/home/home-blocks";
 import { Notice } from "@/components/ui";
 import { usePolling } from "@/components/use-polling";
 import { api, type Json } from "@/lib/client-api";
@@ -48,7 +49,7 @@ export function HomeView() {
           </ul>
         </section>
       )}
-      <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
+      <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         {counts.map(({ label, value, href }) => (
           <li key={label}>
             <Link href={href} className="block h-full rounded-lg border border-line bg-surface p-4 hover:bg-background">
@@ -58,6 +59,7 @@ export function HomeView() {
           </li>
         ))}
       </ul>
+      <HomeBlocks overview={overview} />
     </div>
   );
 }

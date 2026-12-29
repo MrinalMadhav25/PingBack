@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { roundUp } from "@/lib/analytics";
 import { formatDay, formatShortDay } from "@/lib/calendar";
 
-/** One bar for each day. The table under the charts has the same numbers. */
-export function DailyChart({ title, points }: { title: string; points: { date: string; value: number }[] }) {
+/** One bar for each day. The Analytics page also has these numbers as a table. */
+type DailyChartProps = { title: string; points: { date: string; value: number }[]; children?: ReactNode };
+
+export function DailyChart({ title, points, children }: DailyChartProps) {
   const [active, setActive] = useState<number | null>(null);
   const total = points.reduce((sum, point) => sum + point.value, 0);
   const highest = points.reduce((best, point) => (point.value > best.value ? point : best));
@@ -50,6 +52,7 @@ export function DailyChart({ title, points }: { title: string; points: { date: s
           </div>
         </div>
       </div>
+      {children}
     </figure>
   );
 }

@@ -2,11 +2,16 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { llmStatus } from "@/lib/llm/client";
+import { listChats } from "@/lib/services/inbox";
 import { showsInterest } from "@/lib/services/leads";
+import { listLeads } from "@/lib/services/leads-admin";
 
 const TICK_LATE_MS = 7 * 60_000;
 const TOKEN_WARNING_DAYS = 10;
 const DAY_MS = 86_400_000;
+const WAITING_SHOWN = 5;
+const UPCOMING_SHOWN = 3;
+const LEADS_SHOWN = 5;
 
 /** A block has its own warning, so its many failed checks are not listed. */
 export const visibleFailedJobs: Prisma.JobWhereInput = {
@@ -16,7 +21,7 @@ export const visibleFailedJobs: Prisma.JobWhereInput = {
 
 export type Warning = { code: string; message: string; href: string };
 
-/** The numbers and warnings on the home page. */
+/** The numbers, warnings, and short lists on the home page. */
 export async function getOverview() {
   const [account, state] = await Promise.all([
     db().instagramAccount.findFirst(),
@@ -40,6 +45,17 @@ export async function getOverview() {
     db().job.count({ where: visibleFailedJobs }),
     db().scheduledPost.count({ where: { accountId, status: "SCHEDULED" } }),
     db().scheduledPost.count({ where: { accountId, status: "FAILED" } }),
+  ]);
+
+  const [waiting, upcoming, latestLeads] = await Promise.all([
+    account ? listChats(account, { filter: "attention", q: "", take: WAITING_SHOWN }) : { items: [] },
+    db().scheduledPost.findMany({
+      where: { accountId, status: "SCHEDULED" },
+      orderBy: { scheduledAt: "asc" },
+      take: UPCOMING_SHOWN,
+      select: { id: true, type: true, scheduledAt: true, caption: true },
+    }),
+    listLeads(accountId, { q: "", limit: LEADS_SHOWN }),
   ]);
 
   const warnings: Warning[] = [];
@@ -66,6 +82,17 @@ export async function getOverview() {
   if (failedReplies > 0) warn("FAILED_REPLIES", `Comment replies failed this week: ${failedReplies}.`, "activity");
   if (failedJobs > 0) warn("FAILED_JOBS", `Failed background jobs: ${failedJobs}.`, "settings");
 
-  return { chats, waitingChats, leads, qualifiedLeads, commentsHandled, upcomingPosts, warnings };
+  return {
+    chats,
+    waitingChats,
+    leads,
+    qualifiedLeads,
+    commentsHandled,
+    upcomingPosts,
+    warnings,
+    waiting: waiting.items,
+    upcoming,
+    latestLeads: latestLeads.items,
+  };
 }
 export type Overview = Awaited<ReturnType<typeof getOverview>>;
