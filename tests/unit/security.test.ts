@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { isAdminEmail } from "@/lib/auth";
 import { decryptSecret, encryptSecret, safeEqualText } from "@/lib/crypto";
+import { errorText } from "@/lib/error-text";
 import { redactPayload } from "@/lib/instagram/redact";
 import { isValidSignature, isValidVerifyToken } from "@/lib/instagram/signature";
 
@@ -62,4 +63,22 @@ it("allows only the admin email, in any letter case", () => {
   expect(isAdminEmail("owner@example.com")).toBe(true);
   expect(isAdminEmail("other@example.com")).toBe(false);
   expect(isAdminEmail(undefined)).toBe(false);
+});
+
+describe("error texts that are saved or logged", () => {
+  it("keeps customer data in database errors out", () => {
+    const known = Object.assign(new Error("Invalid create() with text: 'my number is 98765 43210'"), {
+      name: "PrismaClientKnownRequestError",
+      code: "P2002",
+    });
+    expect(errorText(known)).toBe("Database error (P2002)");
+    expect(errorText(Object.assign(new Error("text: 'secret'"), { name: "PrismaClientValidationError" }))).toBe(
+      "Database error (PrismaClientValidationError)",
+    );
+  });
+  it("keeps other messages, but not very long ones", () => {
+    expect(errorText(new Error("API access blocked."))).toBe("API access blocked.");
+    expect(errorText(new Error("x".repeat(900)))).toHaveLength(500);
+    expect(errorText("text")).toBe("Unknown error");
+  });
 });

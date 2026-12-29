@@ -105,7 +105,7 @@ export function RulesView() {
             {rules.map((rule) => (
               <li key={rule.id} className="rounded-lg border border-line bg-surface p-5 text-sm">
                 <div className="flex flex-wrap items-center gap-3">
-                  <h2 className="text-base font-semibold">{rule.name}</h2>
+                  <h2 className="min-w-0 break-words text-base font-semibold">{rule.name}</h2>
                   <span className={rule.enabled ? "text-success" : "text-muted"}>{rule.enabled ? "On" : "Off"}</span>
                   <div className="ml-auto flex flex-wrap gap-2">
                     <Button
@@ -131,7 +131,7 @@ export function RulesView() {
                     </Button>
                   </div>
                 </div>
-                <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
+                <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1">
                   <dt className="text-muted">Matches</dt>
                   <dd className="break-words">
                     {matchLabels[rule.matchType]}

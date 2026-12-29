@@ -28,7 +28,7 @@ export function InboxView() {
     window.history.pushState(null, "", id ? `/dashboard/inbox?chat=${encodeURIComponent(id)}` : "/dashboard/inbox");
 
   return (
-    <div className="mt-6 grid gap-6 text-sm md:grid-cols-[18rem_minmax(0,1fr)]">
+    <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 text-sm md:grid-cols-[18rem_minmax(0,1fr)]">
       <section aria-label="Chats" className={chatId ? "hidden md:block" : ""}>
         <input
           type="search"

@@ -5,6 +5,7 @@ import { claimJobs, failJob, finishJob, recoverStaleJobs } from "@/lib/jobs/clai
 import { enqueue } from "@/lib/jobs/enqueue";
 import { runJobs } from "@/lib/jobs/runner";
 import { PermanentJobError, RescheduleJob } from "@/lib/jobs/types";
+import { markTickStarted, tryStartKick } from "@/lib/jobs/tick";
 
 // Each test uses a job type of its own, so they can run at the same time.
 const prefix = `test.${randomUUID()}`;
@@ -97,4 +98,20 @@ describe.concurrent("job queue", () => {
     expect(await byKey(key("never"))).toMatchObject({ status: "FAILED", lastError: "bad input" });
     expect(await byKey(key("error"))).toMatchObject({ status: "QUEUED", attempts: 1, lastError: "temporary" });
   });
+});
+
+it("keeps the time of the cron apart from the open dashboard, so that a stopped cron is noticed", async () => {
+  const old = new Date(Date.now() - 3_600_000);
+  const cronTime = async () => (await db().systemState.findUniqueOrThrow({ where: { id: 1 } })).lastTickAt;
+  await db().systemState.upsert({ where: { id: 1 }, create: { id: 1, lastTickAt: old }, update: { lastTickAt: old } });
+  await db().systemState.deleteMany({ where: { id: 2 } });
+
+  const kicks = await Promise.all([tryStartKick(), tryStartKick()]);
+  expect(kicks.toSorted()).toEqual([false, true]);
+  expect(await cronTime()).toEqual(old);
+
+  await markTickStarted();
+  expect((await cronTime())!.getTime()).toBeGreaterThan(old.getTime());
+  await db().systemState.deleteMany({ where: { id: 2 } });
+  expect(await tryStartKick()).toBe(false); // The cron is working, so there is nothing to help with.
 });

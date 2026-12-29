@@ -12,7 +12,7 @@ export function PostPreview({ media, count = 1 }: Props) {
       ) : (
         // These are local previews or files that are deleted after a week, so an optimizer does not help.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={media.url} alt="" className="size-full object-cover" />
+        <img src={media.url} alt="" referrerPolicy="no-referrer" className="size-full object-cover" />
       )}
       {count > 1 && <span className="absolute right-1 bottom-1 rounded bg-surface px-1.5 text-xs">{count} items</span>}
     </div>

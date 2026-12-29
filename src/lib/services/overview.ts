@@ -76,7 +76,7 @@ export async function getOverview() {
     else if (!account.aiRepliesSince) warn("AI_OFF", "AI replies to DMs are off.", "settings");
   }
   if (!state?.lastTickAt || Date.now() - state.lastTickAt.getTime() > TICK_LATE_MS) {
-    warn("TICK_LATE", "Background work has not run in the last 7 minutes.", "settings");
+    warn("TICK_LATE", "The background timer has stopped. PingBack works only while the dashboard is open.", "settings");
   }
   if (failedPosts > 0) warn("FAILED_POSTS", `Posts that were not published: ${failedPosts}.`, "posts");
   if (failedReplies > 0) warn("FAILED_REPLIES", `Comment replies failed this week: ${failedReplies}.`, "activity");

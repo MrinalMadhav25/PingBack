@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { errorText } from "@/lib/error-text";
 import { eventSchema } from "@/lib/instagram/normalize";
 import { RescheduleJob, type JobHandlers } from "@/lib/jobs/types";
 import { sendAlert } from "@/lib/services/alerts";
@@ -35,8 +36,7 @@ export const handlers: JobHandlers = {
       else await handleReaction(data);
     } catch (error) {
       if (error instanceof RescheduleJob) throw error;
-      const message = error instanceof Error ? error.message.slice(0, 500) : "Unknown error";
-      await db().inboundEvent.update({ where: { id: eventId }, data: { error: message } });
+      await db().inboundEvent.update({ where: { id: eventId }, data: { error: errorText(error) } });
       throw error;
     }
     // updateMany, because handling a deleted message also removes its event.

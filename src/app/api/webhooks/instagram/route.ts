@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { errorText } from "@/lib/error-text";
 import { normalizeWebhook } from "@/lib/instagram/normalize";
 import { redactPayload } from "@/lib/instagram/redact";
 import { isValidSignature, isValidVerifyToken } from "@/lib/instagram/signature";
@@ -51,12 +52,12 @@ export async function POST(request: Request) {
     if (added > 0) after(() => runJobs({ lookAheadMs: REPLY_LOOK_AHEAD_MS }).then(() => {}, logRunError));
   } catch (error) {
     // Not saved. An error status makes Meta deliver the event again.
-    console.error("webhook: not saved", error instanceof Error ? error.message : "unknown");
+    console.error("webhook: not saved", errorText(error));
     return new Response("Not saved", { status: 500 });
   }
   return new Response("EVENT_RECEIVED");
 }
 
 function logRunError(error: unknown) {
-  console.error("webhook: jobs failed", error instanceof Error ? error.message : "unknown");
+  console.error("webhook: jobs failed", errorText(error));
 }

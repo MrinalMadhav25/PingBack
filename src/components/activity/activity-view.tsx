@@ -97,13 +97,13 @@ function ActivityList({ filter }: { filter: ActivityFilter }) {
                 Open the post
               </a>
             )}
-            <p className="mt-2">
+            <p className="mt-2 break-words">
               {item.outcome === "MATCHED"
                 ? `Rule: ${item.rule?.name ?? "deleted rule"}${item.matchedKeyword ? `, keyword "${item.matchedKeyword}"` : ""}`
                 : outcomes[item.outcome]}
             </p>
             {item.outcome === "MATCHED" && (
-              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+              <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
                 <Delivery id={item.id} target="public" status={item.publicReplyStatus} error={item.publicReplyError} />
                 <Delivery id={item.id} target="dm" status={item.dmStatus} error={item.dmError} />
               </dl>
@@ -134,7 +134,7 @@ function Delivery({ id, target, status, error }: DeliveryProps) {
   return (
     <>
       <dt className="text-muted">{label}</dt>
-      <dd>
+      <dd className="break-words">
         <span className={tone}>{text}</span>
         {error && <span className="text-muted">. {error}</span>}
         {status === "FAILED" && (

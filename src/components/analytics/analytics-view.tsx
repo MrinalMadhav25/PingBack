@@ -119,7 +119,7 @@ function Numbers({ data }: { data: Json<Analytics> }) {
               </table>
             </div>
           </details>
-          <div className="grid items-start gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-2">
             <BarList
               title="From comment to order"
               note="Customers who commented in this period, and how far each one got."

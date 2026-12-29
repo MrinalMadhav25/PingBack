@@ -1,6 +1,7 @@
 import "server-only";
 import type { Job } from "@/generated/prisma/client";
 import { claimJobs, failJob, finishJob, nextRunAt, rescheduleJob } from "@/lib/jobs/claim";
+import { errorText } from "@/lib/error-text";
 import { handlers as allHandlers } from "@/lib/jobs/handlers";
 import { PermanentJobError, RescheduleJob, RetryJob, type JobHandlers } from "@/lib/jobs/types";
 
@@ -41,9 +42,8 @@ async function runOne(job: Job, handlers: JobHandlers): Promise<void> {
     await handlers[job.type](job);
   } catch (error) {
     if (error instanceof RescheduleJob) return rescheduleJob(job, error.runAt);
-    const message = error instanceof Error ? error.message : "Unknown error";
     console.error("job: failed", JSON.stringify({ id: job.id, type: job.type, attempt: job.attempts }));
-    return failJob(job, message, {
+    return failJob(job, errorText(error), {
       permanent: error instanceof PermanentJobError,
       ...(error instanceof RetryJob && { delayMs: error.delaySeconds * 1000 }),
     });

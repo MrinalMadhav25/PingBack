@@ -53,7 +53,7 @@ export function SettingsView() {
 
       <Card title="Instagram account">
         {account ? (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">
             <dt className="text-muted">Account</dt>
             <dd>@{account.username}</dd>
             <dt className="text-muted">Status</dt>
@@ -83,11 +83,12 @@ export function SettingsView() {
       {account && <PollingCard account={account} onChanged={load} />}
 
       <Card title="Background work">
-        <p>Last run: {settings.lastTickAt ? formatIst(settings.lastTickAt) : "Never"}</p>
+        <p>Last run by the timer: {settings.lastTickAt ? formatIst(settings.lastTickAt) : "Never"}</p>
         {tickIsLate && (
           <div className="mt-3">
             <Notice tone="warning">
-              Background work has not run in the last 7 minutes. Check the Supabase schedule.
+              The timer has not run in the last 7 minutes, so PingBack works only while this dashboard is open. Check
+              the schedule in Supabase under Integrations, Cron.
             </Notice>
           </div>
         )}

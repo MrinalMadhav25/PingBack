@@ -63,7 +63,7 @@ export function BarList({ title, note, empty, rows }: BarListProps) {
   const highest = Math.max(...rows.map((row) => row.count), 1);
   const isEmpty = rows.every((row) => row.count === 0);
   return (
-    <section className="rounded-lg border border-line bg-surface p-5">
+    <section className="min-w-0 rounded-lg border border-line bg-surface p-5">
       <h2 className="font-semibold">{title}</h2>
       {note && <p className="mt-1 text-muted">{note}</p>}
       {isEmpty ? (

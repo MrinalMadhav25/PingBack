@@ -3,6 +3,7 @@ import { ZodError, type z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { ApiError } from "@/lib/api-error";
 import { env } from "@/lib/env";
+import { errorText } from "@/lib/error-text";
 
 export function ok(data: unknown, status = 200): Response {
   return Response.json({ data }, { status });
@@ -21,7 +22,7 @@ export function errorResponse(error: unknown): Response {
       { status: 422 },
     );
   }
-  console.error("api: unexpected error", error instanceof Error ? error.message : "unknown");
+  console.error("api: unexpected error", errorText(error));
   return Response.json(
     { error: { code: "INTERNAL", message: "Something went wrong. Please try again." } },
     { status: 500 },
