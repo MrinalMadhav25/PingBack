@@ -12,8 +12,10 @@ const links = [
   { href: "/dashboard/inbox", label: "Inbox" },
   { href: "/dashboard/leads", label: "Leads" },
   { href: "/dashboard/posts", label: "Posts" },
+  { href: "/dashboard/calendar", label: "Calendar" },
   { href: "/dashboard/rules", label: "Rules" },
   { href: "/dashboard/activity", label: "Activity" },
+  { href: "/dashboard/analytics", label: "Analytics" },
   { href: "/dashboard/faqs", label: "FAQs" },
   { href: "/dashboard/settings", label: "Settings" },
 ];

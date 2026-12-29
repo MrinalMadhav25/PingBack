@@ -8,6 +8,7 @@ const STATUS = {
   RATE_LIMITED: 429,
   INTERNAL: 500,
   INSTAGRAM_ERROR: 502,
+  AI_ERROR: 502,
 } as const;
 
 export type ApiErrorCode = keyof typeof STATUS;

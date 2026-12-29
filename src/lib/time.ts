@@ -40,3 +40,13 @@ export function istParts(value: Date): { date: string; weekday: string; hour: nu
 export function secondsFromNow(seconds: number, now = new Date()): Date {
   return new Date(now.getTime() + seconds * 1000);
 }
+
+/** Moves a YYYY-MM-DD date by whole days. */
+export function addDays(date: string, days: number): string {
+  const moved = new Date(`${date}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + days);
+  return moved.toISOString().slice(0, 10);
+}
+
+/** The moment when this date begins in India. */
+export const startOfIstDay = (date: string): Date => new Date(`${date}T00:00:00+05:30`);

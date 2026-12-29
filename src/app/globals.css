@@ -8,6 +8,7 @@
   --muted: #66605c;
   --line: #dedad5;
   --accent: #a3304f;
+  --chart: #a3304f;
   --danger: #b3261e;
   --warning: #835400;
   --success: #1d6b3a;
@@ -20,6 +21,7 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-accent: var(--accent);
+  --color-chart: var(--chart);
   --color-danger: var(--danger);
   --color-warning: var(--warning);
   --color-success: var(--success);
@@ -35,6 +37,7 @@
     --muted: #aaa29c;
     --line: #3a3533;
     --accent: #b83a5c;
+  --chart: #c94a6d;
     --danger: #ff9a90;
     --warning: #f2bd62;
     --success: #83d3a0;

@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is live. A real chat on 2026-12-29 collected name and phone and handed over an allergy question, but skipped the date. The fix (D54) and the Inbox page (D53) are live, and the direct chat link was confirmed on 2026-12-29. Phase 5 (inbox, replies, takeover, alerts) is live. On 2026-12-29 a real chat confirmed a reply from PingBack, a reply from the Instagram app that paused the bot, an allergy handover, and its alert email. Phase 6 (leads, home, FAQs, retries, daily checks) is live, and the owner confirmed it on 2026-12-29. Phase 7 (publishing and scheduling) is built and passes all local tests on 2026-12-29, but nothing was published live from the app yet. After that comes Phase 8.
+**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is live. A real chat on 2026-12-29 collected name and phone and handed over an allergy question, but skipped the date. The fix (D54) and the Inbox page (D53) are live, and the direct chat link was confirmed on 2026-12-29. Phase 5 (inbox, replies, takeover, alerts) is live. On 2026-12-29 a real chat confirmed a reply from PingBack, a reply from the Instagram app that paused the bot, an allergy handover, and its alert email. Phase 6 (leads, home, FAQs, retries, daily checks) is live, and the owner confirmed it on 2026-12-29. Phase 7 (publishing and scheduling) is live. On 2026-12-29 one photo with a first comment was published from the app. A Reel, a story, a carousel, and a post scheduled ahead are not confirmed live yet. Phase 8 (calendar, AI captions, analytics) is built and passes all local tests on 2026-12-29, but is not pushed yet. After that comes Phase 9.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -125,6 +125,7 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D56 | Phase 6 choices. The token alert is sent when the account changes from connected to refused or blocked, at most once a day, not only by the daily check. An emptied lead field is unlocked, so the bot may fill it again. Deleting a customer blanks their comment rows instead of removing them, so polling cannot answer an old comment again. Polling ignores messages older than 7 days, because events are deleted after 14. Failed jobs are deleted after 30 days. FAQs with `alwaysHandover` tell the AI `handover: true`. The count of upcoming posts on Home comes with Phase 7. Database tests run 3 files at a time, because the free database closed connections with 6 | Safe repeats and safe deletion | Deleting comment rows; one alert for every failed check |
 | D57 | Every contact keeps a lead row, but Home, the Leads page, and the CSV count it as a lead only after it has a product, phone, or email, is qualified, or is marked won or lost (2026-12-29). Home counts every inbox chat | With one lead per chat, the two numbers said the same | Creating the row later, which could lose details |
 | D58 | Phase 7 choices. The editor opens at `/dashboard/posts?post=new` or `?post=<id>`, like leads and chats. The browser sends files with XMLHttpRequest to the signed link, because the Supabase client shows no upload progress, and `POST /api/uploads` returns `{ assetId, uploadUrl }`. The browser chooses the ID of a new post, so a repeated request creates one post. After an unclear publish call, PingBack waits 90 seconds before it may publish again. Containers are checked every 45 seconds, up to 15 times. Cancelled and failed posts can be deleted. The complete pause does not stop posts or first comments. A post without a job for 30 minutes is woken by the tick | No double posts, simple pages | Separate editor routes; the Supabase client in the browser |
+| D59 | Phase 8 choices. Handover reasons are counted from the bot's own messages (`llmMeta.handover`), not from `pauseReason`, because an owner reply changes `pauseReason` to `HUMAN_REPLY`. The funnel counts customers, not comments, and each step only counts people from the step before. A new lead counts on the day of first contact. Automatic comment DMs are not counted as bot replies. The calendar shows a published post on the day it went live and opens the editor with `date=` and `from=`, so closing returns to the same month. A post that has started or ended opens as a card with its result. Captions get one retry after 2 seconds when Gemini is briefly unavailable. The one-request-at-a-time rule is kept by the page | On 2026-12-29 Gemini was unavailable for some of several requests sent together, and captions have no job queue | `pauseReason` as first planned, which would hide the real reasons |
 
 ---
 
@@ -1233,8 +1234,8 @@ Image containers are usually ready at once, so a run may continue through severa
 **UI states:** loading, empty month, filled, error.
 
 **Acceptance**
-- [ ] A post at 12:30 AM IST appears on the correct IST day.
-- [ ] Scheduled, published, failed, and cancelled posts are easy to tell apart.
+- [x] A post at 12:30 AM IST appears on the correct IST day.
+- [x] Scheduled, published, failed, and cancelled posts are easy to tell apart.
 
 #### 7d. AI captions
 **Story:** As the owner, I want caption ideas that I can edit.
@@ -1248,8 +1249,8 @@ Image containers are usually ready at once, so a run may continue through severa
 **UI states:** idle, generating, options, rate limited, error.
 
 **Acceptance**
-- [ ] Three options appear in the chosen language, and one can be inserted and edited.
-- [ ] Options contain no price that is missing from the business data.
+- [x] Three options appear in the chosen language, and one can be inserted and edited.
+- [x] Options contain no price that is missing from the business data.
 
 #### 7e. Email alerts
 **Story:** As the owner, I want to know when a customer needs me while the dashboard is closed.
@@ -1278,15 +1279,15 @@ Image containers are usually ready at once, so a run may continue through severa
 
 **Behaviour:** choose 7, 30, or 90 days. Show totals, a daily chart, a funnel (comments matched, DMs sent, customers who replied, qualified, won), leads by source, top rules, and handover reasons. Count from existing tables, grouped by IST day in SQL. Draw simple bars with SVG or CSS, without a chart package, and add a text value to each so that colour is not the only signal.
 
-**Data:** CommentEvent, Message, Conversation, Lead, AutomationRule. Handover reasons use the current or latest `pauseReason`, so keep it when a chat is resumed and rely on `botPaused` for the state. **API calls:** none.
+**Data:** CommentEvent, Message, Conversation, Lead, AutomationRule. Handover reasons come from `Message.llmMeta.handover` (D59). **API calls:** none.
 
 **Edge cases:** no data; days without activity show zero; deleted rule shown as "Deleted rule"; a contact who came from both a comment and a DM counts once, by first source.
 
 **UI states:** loading, empty, charts, error.
 
 **Acceptance**
-- [ ] Totals match direct database counts for the same IST period.
-- [ ] Zero days and an empty account display correctly.
+- [x] Totals match direct database counts for the same IST period.
+- [x] Zero days and an empty account display correctly.
 
 ---
 
@@ -1858,10 +1859,10 @@ The dev database is in Sydney (`ap-southeast-2`). That is only slower for develo
 **Goal:** finish the remaining added features without touching the working core.
 
 **Tasks**
-- [ ] Calendar route and page (Feature 7c).
-- [ ] Caption route, prompt, schema, and composer panel (Feature 7d).
-- [ ] Analytics queries, route, and page (Feature 7f).
-- [ ] Unit tests for IST days and analytics grouping.
+- [x] Calendar route and page (Feature 7c).
+- [x] Caption route, prompt, schema, and composer panel (Feature 7d).
+- [x] Analytics queries, route, and page (Feature 7f).
+- [x] Unit tests for IST days and analytics grouping.
 
 **Files:** `src/app/api/{calendar,captions,analytics}/*`, `src/app/dashboard/{calendar,analytics,posts}/*`, `src/components/{posts,analytics}/*`, `src/lib/services/{captions,analytics}.ts`, `src/lib/llm/*`, `tests/*`.
 

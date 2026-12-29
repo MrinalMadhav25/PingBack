@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { CaptionHelper } from "@/components/posts/caption-helper";
+import { PostCard, type Post } from "@/components/posts/post-card";
 import { PostPreview } from "@/components/posts/post-preview";
 import { useMediaItems, type EditorItem } from "@/components/posts/use-media-items";
 import { Button, Input, Notice, Select, Textarea } from "@/components/ui";
+import { usePolling } from "@/components/use-polling";
 import { postTypeLabels } from "@/config/labels";
 import type { PostType } from "@/generated/prisma/enums";
-import { api, ClientApiError, type Json } from "@/lib/client-api";
+import { api, ClientApiError } from "@/lib/client-api";
 import { countHashtags, countProblem, isPast, MAX_CAPTION_CHARS, textProblems, type PostInput } from "@/lib/post-rules";
-import type { PostItem } from "@/lib/services/posts";
 import { parseIst, toIstField } from "@/lib/time";
-
-type Post = Json<PostItem>;
 
 const hints: Record<PostType, string> = {
   IMAGE: "One JPEG or PNG up to 8 MB, between 4:5 portrait and 1.91:1 landscape.",
@@ -20,7 +20,9 @@ const hints: Record<PostType, string> = {
   CAROUSEL: "2 to 10 photos or videos of up to 60 seconds. Instagram crops all of them like the first one.",
 };
 
-export function PostEditor({ id, onClose }: { id: string | null; onClose: () => void }) {
+type EditorProps = { id: string | null; date: string | null; backLabel: string; onClose: () => void };
+
+export function PostEditor({ id, date, backLabel, onClose }: EditorProps) {
   const [post, setPost] = useState<Post | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,28 +38,49 @@ export function PostEditor({ id, onClose }: { id: string | null; onClose: () => 
     };
   }, [id]);
 
-  const canEdit = !post || post.status === "DRAFT" || post.status === "SCHEDULED";
   return (
     <div className="mt-6 space-y-4 text-sm">
       <button type="button" onClick={onClose} className="text-muted hover:underline">
-        Back to all posts
+        {backLabel}
       </button>
       {error && <Notice tone="error">{error}</Notice>}
       {id && !post && !error && <p>Loading...</p>}
-      {!canEdit && <Notice tone="warning">This post can no longer be changed.</Notice>}
-      {(!id || post) && canEdit && <PostForm post={post} onDone={onClose} />}
+      {(!id || (post && canEdit(post))) && <PostForm post={post} date={date} onDone={onClose} />}
+      {post && !canEdit(post) && <FinishedPost post={post} onEdit={setPost} onGone={onClose} />}
     </div>
   );
 }
 
-function PostForm({ post, onDone }: { post: Post | null; onDone: () => void }) {
+const canEdit = (post: Post) => post.status === "DRAFT" || post.status === "SCHEDULED";
+
+/** A post that has started or ended. It shows what happened, with the buttons that still make sense. */
+function FinishedPost({ post, onEdit, onGone }: { post: Post; onEdit: (post: Post) => void; onGone: () => void }) {
+  const [shown, setShown] = useState(post);
+  async function load() {
+    try {
+      setShown(await api<Post>(`/api/posts/${encodeURIComponent(post.id)}`));
+    } catch (reason) {
+      if (reason instanceof ClientApiError && reason.code === "NOT_FOUND") onGone();
+    }
+  }
+  usePolling(load, 5_000);
+  return <PostCard post={shown} onOpen={() => onEdit(shown)} onChanged={load} />;
+}
+
+/** A day chosen in the calendar starts at 10 AM. Without one, or once that has passed, it is an hour from now. */
+function firstTime(date: string | null): string {
+  const chosen = date && parseIst(`${date}T10:00`);
+  return toIstField(chosen && !isPast(chosen) ? chosen : new Date(Date.now() + 3_600_000));
+}
+
+function PostForm({ post, date, onDone }: { post: Post | null; date: string | null; onDone: () => void }) {
   const [newId] = useState(() => crypto.randomUUID());
   const [type, setType] = useState<PostType>(post?.type ?? "IMAGE");
   const media = useMediaItems(type, post?.media ?? []);
   const [caption, setCaption] = useState(post?.caption ?? "");
   const [firstComment, setFirstComment] = useState(post?.firstComment ?? "");
-  const [when, setWhen] = useState<"now" | "later">(post?.scheduledAt ? "later" : "now");
-  const [time, setTime] = useState(() => toIstField(post?.scheduledAt ?? new Date(Date.now() + 3_600_000)));
+  const [when, setWhen] = useState<"now" | "later">(post?.scheduledAt || date ? "later" : "now");
+  const [time, setTime] = useState(() => (post?.scheduledAt ? toIstField(post.scheduledAt) : firstTime(date)));
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -174,6 +197,15 @@ function PostForm({ post, onDone }: { post: Post | null; onDone: () => void }) {
 
       {!isStory && (
         <>
+          <CaptionHelper
+            postType={type}
+            hasCaption={Boolean(caption.trim())}
+            hasFirstComment={Boolean(firstComment.trim())}
+            onUse={(text) => {
+              setCaption(text.caption);
+              if (text.firstComment !== undefined) setFirstComment(text.firstComment);
+            }}
+          />
           <Textarea
             label="Caption"
             name="caption"

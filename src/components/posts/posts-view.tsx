@@ -1,53 +1,46 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { PostCard, type Post } from "@/components/posts/post-card";
 import { PostEditor } from "@/components/posts/post-editor";
-import { PostPreview } from "@/components/posts/post-preview";
-import { RetryButton } from "@/components/retry-button";
 import { Button, Notice, Select } from "@/components/ui";
 import { usePolling } from "@/components/use-polling";
-import { postStatusLabels, postTypeLabels } from "@/config/labels";
-import type { DeliveryStatus, PostStatus, PublishStep } from "@/generated/prisma/enums";
-import { api, type Json } from "@/lib/client-api";
-import type { PostItem } from "@/lib/services/posts";
-import { formatIst } from "@/lib/time";
+import { postStatusLabels } from "@/config/labels";
+import type { PostStatus } from "@/generated/prisma/enums";
+import { isMonth } from "@/lib/calendar";
+import { api } from "@/lib/client-api";
 
-type Post = Json<PostItem>;
-
-const tones: Partial<Record<PostStatus, string>> = {
-  PUBLISHED: "text-success",
-  FAILED: "text-danger",
-  PROCESSING: "text-warning",
-};
-
-const stepLabels: Record<PublishStep, string> = {
-  NONE: "Starting",
-  CREATE_CHILDREN: "Sending the files to Instagram",
-  WAIT_CHILDREN: "Instagram is preparing the files",
-  CREATE_PARENT: "Sending the post to Instagram",
-  WAIT_PARENT: "Instagram is preparing the post",
-  PUBLISH: "Publishing",
-  CONFIRM: "Checking whether it is live",
-  DONE: "Done",
-};
-
-const commentLabels: Record<DeliveryStatus, string> = {
-  NOT_NEEDED: "will be added after publishing",
-  PENDING: "waiting",
-  SENDING: "being added",
-  SENT: "added",
-  UNKNOWN: "checking whether it was added",
-  FAILED: "failed",
-  SKIPPED: "skipped",
-};
-
-/** The open post is part of the address: ?post=new or ?post=<id>. */
+/**
+ * The open post is part of the address: ?post=new or ?post=<id>. The calendar adds from=<month>, to
+ * return there, and date=<day> for a new post.
+ */
 export function PostsView() {
-  const open = useSearchParams().get("post");
+  const router = useRouter();
+  const params = useSearchParams();
+  // Next.js keeps a page alive after leaving it. The number gives the next visit a fresh editor.
+  const [closedCount, setClosedCount] = useState(0);
+  const open = params.get("post");
+  const month = params.get("from");
+  const date = params.get("date");
   const go = (id: string | null) =>
     window.history.pushState(null, "", id ? `/dashboard/posts?post=${encodeURIComponent(id)}` : "/dashboard/posts");
-  if (open) return <PostEditor key={open} id={open === "new" ? null : open} onClose={() => go(null)} />;
+  function close() {
+    setClosedCount(closedCount + 1);
+    if (isMonth(month)) router.push(`/dashboard/calendar?month=${month}`);
+    else go(null);
+  }
+  if (open) {
+    return (
+      <PostEditor
+        key={`${open}:${date}:${closedCount}`}
+        id={open === "new" ? null : open}
+        date={date}
+        backLabel={isMonth(month) ? "Back to the calendar" : "Back to all posts"}
+        onClose={close}
+      />
+    );
+  }
   return <PostList onOpen={go} />;
 }
 
@@ -95,103 +88,5 @@ function PostList({ onOpen }: { onOpen: (id: string) => void }) {
         ))}
       </ul>
     </div>
-  );
-}
-
-type CardProps = { post: Post; onOpen: () => void; onChanged: () => Promise<void> };
-type Question = "publish" | "delete";
-
-function PostCard({ post, onOpen, onChanged }: CardProps) {
-  const [asking, setAsking] = useState<Question | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const path = `/api/posts/${encodeURIComponent(post.id)}`;
-  const isWaiting = post.status === "DRAFT" || post.status === "SCHEDULED";
-  const time = post.publishedAt ?? post.scheduledAt;
-
-  async function run(suffix: string, method = "POST") {
-    setBusy(true);
-    setError(null);
-    try {
-      await api(path + suffix, { method });
-      setAsking(null);
-      await onChanged();
-    } catch (reason) {
-      setError((reason as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <article className="flex flex-wrap gap-4 rounded-lg border border-line bg-surface p-4">
-      <PostPreview media={post.media[0]} count={post.media.length} />
-      <div className="min-w-0 flex-1 basis-56">
-        <h2 className="flex flex-wrap items-baseline gap-x-3">
-          <span className="font-semibold">{postTypeLabels[post.type]}</span>
-          <span className={tones[post.status] ?? "text-muted"}>{postStatusLabels[post.status]}</span>
-          {time && <span className="font-normal text-muted">{formatIst(time)} IST</span>}
-        </h2>
-        {post.caption && <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words">{post.caption}</p>}
-        {post.status === "PROCESSING" && <p className="mt-1 text-muted">{stepLabels[post.step]}...</p>}
-        {post.error && <p className="mt-1 break-words text-danger">{post.error}</p>}
-        {post.firstComment && post.status !== "CANCELLED" && (
-          <p className="mt-1 text-muted">
-            First comment: {commentLabels[post.firstCommentStatus]}
-            {post.firstCommentError && `. ${post.firstCommentError}`}
-          </p>
-        )}
-        {error && <p className="mt-2 text-danger">{error}</p>}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {asking ? (
-            <>
-              <p>{asking === "publish" ? "Publish this on Instagram now?" : "Delete this post from PingBack?"}</p>
-              <Button
-                look={asking === "publish" ? "primary" : "danger"}
-                disabled={busy}
-                onClick={() => (asking === "publish" ? run("/publish") : run("", "DELETE"))}
-              >
-                {asking === "publish" ? "Yes, publish" : "Yes, delete"}
-              </Button>
-              <Button look="secondary" disabled={busy} onClick={() => setAsking(null)}>
-                Keep
-              </Button>
-            </>
-          ) : (
-            <>
-              {post.permalink && (
-                <a href={post.permalink} target="_blank" rel="noreferrer" className="underline">
-                  Open in Instagram
-                </a>
-              )}
-              {isWaiting && (
-                <>
-                  <Button look="secondary" disabled={busy} onClick={onOpen}>
-                    Edit
-                  </Button>
-                  <Button look="secondary" disabled={busy} onClick={() => setAsking("publish")}>
-                    Publish now
-                  </Button>
-                </>
-              )}
-              {post.status === "SCHEDULED" && (
-                <Button look="secondary" disabled={busy} onClick={() => run("/cancel")}>
-                  Cancel post
-                </Button>
-              )}
-              {post.status === "FAILED" && <RetryButton path={`${path}/retry`} about={postTypeLabels[post.type]} />}
-              {post.status === "PUBLISHED" && post.firstCommentStatus === "FAILED" && (
-                <RetryButton path={`${path}/first-comment/retry`} about="First comment" />
-              )}
-              {["DRAFT", "FAILED", "CANCELLED"].includes(post.status) && (
-                <Button look="danger" disabled={busy} onClick={() => setAsking("delete")}>
-                  Delete
-                </Button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    </article>
   );
 }
