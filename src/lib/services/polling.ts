@@ -3,8 +3,9 @@ import { COMMENT_POLL } from "@/config/limits";
 import type { InstagramAccount, InstagramMedia, Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { InstagramError } from "@/lib/instagram/errors";
+import { threadKey } from "@/lib/instagram/message-key";
 import { normalizePolledChat, normalizePolledComment, type NormalizedEvent } from "@/lib/instagram/normalize";
-import type { InstagramClient } from "@/lib/instagram/types";
+import type { InstagramChat, InstagramClient } from "@/lib/instagram/types";
 import { enqueue } from "@/lib/jobs/enqueue";
 import { clientFor, stopIfRefused } from "@/lib/services/accounts";
 import { ingestEvents } from "@/lib/services/ingest";
@@ -171,12 +172,29 @@ export async function pollChats(accountId: string): Promise<void> {
       .flatMap((chat) => normalizePolledChat(chat, account.igUserId))
       .filter((event) => Date.parse(event.at) >= connectedAt);
     await ingestEvents(events, "POLLING");
+    await fillChatNumbers(accountId, chats);
     if (changed.length > 0) {
       const dmPollCursorAt = new Date(Math.max(...changed.map((chat) => chat.updatedAt.getTime())));
       await db().instagramAccount.update({ where: { id: accountId }, data: { dmPollCursorAt } });
     }
   } catch (error) {
     await handlePollError(accountId, error);
+  }
+}
+
+/** Older chats have no chat number yet, and "Open in Instagram" needs it (D53). */
+async function fillChatNumbers(accountId: string, chats: InstagramChat[]): Promise<void> {
+  const missing = await db().conversation.findMany({
+    where: {
+      igConversationId: null,
+      contact: { accountId, igsid: { in: chats.flatMap((chat) => chat.participantIds) } },
+    },
+    select: { id: true, contact: { select: { igsid: true } } },
+  });
+  for (const { id, contact } of missing) {
+    const chat = chats.find((item) => item.participantIds.includes(contact.igsid));
+    const number = chat?.messages.map((message) => threadKey(message.id)).find(Boolean);
+    if (number) await db().conversation.update({ where: { id }, data: { igConversationId: number } });
   }
 }
 

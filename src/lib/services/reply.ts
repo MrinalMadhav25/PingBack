@@ -20,6 +20,7 @@ import { findPhone, hasBadPhone, missingDetails, type LeadValues } from "@/lib/l
 import type { BotOutput } from "@/lib/llm/schema";
 import { LlmError, type Turn } from "@/lib/llm/types";
 import { writeReply } from "@/lib/llm/write-reply";
+import { queueAlert } from "@/lib/services/alerts";
 import { canAnswer, describe } from "@/lib/services/conversations";
 import { listEnabledFaqs } from "@/lib/services/faqs";
 import { leadValues, saveLeadDetails } from "@/lib/services/leads";
@@ -80,6 +81,7 @@ async function answer(job: Pick<Job, "attempts" | "maxAttempts">, { conversation
     if (shouldLeaveToNewerJob(now, newest.id)) return;
     if (!text) return markHandled(conversationId, newest);
     draft = await saveDraft(conversationId, dedupeKey, text);
+    if (!draft) return;
   }
 
   const status = await sendMessage(draft.id);
@@ -272,9 +274,13 @@ function withPhone(lead: LeadValues, saved: LeadValues, newText: string, custome
   return phone ? { ...lead, phone } : lead;
 }
 
-async function saveDraft(conversationId: string, dedupeKey: string, draft: Draft): Promise<Message> {
+/** Returns null when a person took over while the AI was writing. */
+async function saveDraft(conversationId: string, dedupeKey: string, draft: Draft): Promise<Message | null> {
   const now = new Date();
   return db().$transaction(async (tx) => {
+    const [{ botPaused }] = await tx.$queryRaw<{ botPaused: boolean }[]>`
+      SELECT "botPaused" FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
+    if (botPaused) return null;
     // An older draft that was never sent would now be out of place.
     await tx.message.updateMany({
       where: { conversationId, sender: "BOT", purpose: { in: ["CHAT", "FALLBACK", "HANDOVER"] }, status: "PENDING" },
@@ -296,6 +302,11 @@ async function saveDraft(conversationId: string, dedupeKey: string, draft: Draft
         where: { contactId, status: { in: ["NEW", "ENGAGED", "QUALIFIED"] } },
         data: { status: "HANDED_OVER" },
       });
+      await queueAlert(
+        tx,
+        { event: "handover", contactId, reason: draft.handover },
+        `${conversationId}:${now.getTime()}`,
+      );
     }
     return tx.message.create({
       data: {

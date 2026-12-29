@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button, Card, Notice } from "@/components/ui";
+import { refreshNow } from "@/components/use-polling";
 import { api } from "@/lib/client-api";
 
 type Props = { botEnabled: boolean; aiReplies: boolean; aiModel: string | null; onChanged: () => Promise<void> };
@@ -16,6 +17,7 @@ export function BotSwitches({ botEnabled, aiReplies, aiModel, onChanged }: Props
     try {
       await api("/api/settings", { method: "PATCH", body });
       await onChanged();
+      refreshNow();
     } catch (reason) {
       setError((reason as Error).message);
     } finally {

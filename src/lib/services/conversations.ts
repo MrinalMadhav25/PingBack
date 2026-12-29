@@ -1,12 +1,11 @@
 import "server-only";
 import { CHAT } from "@/config/limits";
 import type { Message, MessageKind, Prisma } from "@/generated/prisma/client";
-import { ApiError } from "@/lib/api-error";
 import { db } from "@/lib/db";
 import { InstagramError } from "@/lib/instagram/errors";
 import type { MessageEventData, ReactionEventData } from "@/lib/instagram/normalize";
 import { enqueue } from "@/lib/jobs/enqueue";
-import { clientFor, requireAccount } from "@/lib/services/accounts";
+import { clientFor } from "@/lib/services/accounts";
 import { ensureContact } from "@/lib/services/contacts";
 import { secondsFromNow } from "@/lib/time";
 
@@ -147,58 +146,3 @@ export async function loadProfile(contactId: string): Promise<void> {
   }
 }
 
-/** Opens the chat on instagram.com, or the profile when the chat's number is not known yet. */
-function instagramUrl(threadId: string | null, username: string | null): string | null {
-  if (threadId) return `https://www.instagram.com/direct/t/${encodeURIComponent(threadId)}/`;
-  return username ? `https://www.instagram.com/${encodeURIComponent(username)}/` : null;
-}
-
-/** Chats where a person should look, newest first. */
-export async function listWaitingChats() {
-  const account = await requireAccount();
-  const items = await db().conversation.findMany({
-    where: { contact: { accountId: account.id }, OR: [{ botPaused: true }, { needsAttention: true }] },
-    orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } },
-    take: 50,
-    select: {
-      id: true,
-      botPaused: true,
-      pauseReason: true,
-      aiEndReason: true,
-      igConversationId: true,
-      contact: { select: { username: true, displayName: true } },
-      messages: {
-        where: { deletedAt: null, status: { not: "SKIPPED" } },
-        orderBy: [{ sentAt: "desc" }, { createdAt: "desc" }],
-        take: 6,
-        select: { id: true, sender: true, kind: true, text: true, status: true, sentAt: true },
-      },
-    },
-  });
-  return {
-    items: items.map(({ igConversationId, messages, ...chat }) => ({
-      ...chat,
-      instagramUrl: instagramUrl(igConversationId, chat.contact.username),
-      messages: messages.reverse().map((message) => ({ ...message, text: describe(message) })),
-    })),
-  };
-}
-
-export type WaitingChat = Awaited<ReturnType<typeof listWaitingChats>>["items"][number];
-
-/** Lets the bot answer this chat again, but only new messages (D18). */
-export async function resumeChat(accountId: string, id: string): Promise<void> {
-  const { count } = await db().conversation.updateMany({
-    where: { id, contact: { accountId } },
-    data: {
-      botPaused: false,
-      pausedAt: null,
-      needsAttention: false,
-      unsureCount: 0,
-      aiEndedAt: null,
-      aiEndReason: null,
-      handledThroughAt: new Date(),
-    },
-  });
-  if (count === 0) throw new ApiError("NOT_FOUND", "This chat no longer exists.");
-}

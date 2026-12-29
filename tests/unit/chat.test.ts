@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { allowedPercents, businessAmounts, fixedTexts, startingFaqs } from "@/config/business";
 import { MAX_DM_BYTES } from "@/config/limits";
-import { dedupeKey, normalizePolledChat, normalizeWebhook } from "@/lib/instagram/normalize";
+import { dedupeKey, eventSchema, normalizePolledChat, normalizeWebhook } from "@/lib/instagram/normalize";
 import { findAmounts, findProblem } from "@/lib/llm/guards";
 import { defaultAnswer } from "@/lib/llm/mock";
 import { buildSystemPrompt, emptyLeadState } from "@/lib/llm/prompt";
@@ -166,7 +166,16 @@ describe("message webhooks", () => {
       at: new Date(1798337483319).toISOString(),
     });
     expect(dedupeKey(event)).toMatch(/^message:3317\d+$/);
-    expect(normalizeWebhook(dmEcho)).toEqual([]);
+  });
+
+  it("reads a message from our own account as an echo", () => {
+    const [echo] = normalizeWebhook(dmEcho);
+    expect(echo).toMatchObject({ kind: "ECHO", customerId: "1600000000000001", type: "TEXT", text: "Yes we do!" });
+    expect(dedupeKey(echo)).toMatch(/^echo:3317\d+$/);
+    expect(eventSchema.parse(echo)).toEqual(echo);
+    const unsent = structuredClone(dmEcho);
+    Object.assign(unsent.entry[0].messaging[0].message, { is_deleted: true });
+    expect(normalizeWebhook(unsent)).toEqual([]);
   });
 
   it.each([
@@ -198,7 +207,7 @@ describe("message webhooks", () => {
     expect(reaction({ read: { mid: "m1" } })).toEqual([]);
   });
 
-  it("gives polled messages the same key, oldest first, without our own", () => {
+  it("gives polled messages the same key, oldest first, with our own as echoes", () => {
     const { mid } = dmText.entry[0].messaging[0].message;
     const message = (id: string, fromId: string, seconds: number) => ({
       id,
@@ -212,12 +221,13 @@ describe("message webhooks", () => {
     const events = normalizePolledChat(
       {
         updatedAt: new Date(),
-        participantIds: [],
+        participantIds: ["biz", "cust"],
         messages: [message("late", "cust", 30), message("ours", "biz", 20), message(mid, "cust", 10)],
       },
       "biz",
     );
-    expect(events.map(dedupeKey)).toEqual([dedupeKey(normalizeWebhook(dmText)[0]), "message:late"]);
+    expect(events.map(dedupeKey)).toEqual([dedupeKey(normalizeWebhook(dmText)[0]), "echo:ours", "message:late"]);
+    expect(events[1]).toMatchObject({ customerId: "cust" });
   });
 });
 

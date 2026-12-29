@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { ApiError } from "@/lib/api-error";
 import { llmStatus } from "@/lib/llm/client";
+import { alertsReady } from "@/lib/services/alerts";
 import { requireAccount } from "@/lib/services/accounts";
 
 /** Everything the Settings page shows. The token itself is never selected. */
@@ -18,6 +19,7 @@ export async function getSettings() {
         tokenCheckError: true,
         botEnabled: true,
         aiRepliesSince: true,
+        alertsEnabled: true,
       },
     }),
     db().systemState.findUnique({ where: { id: 1 } }),
@@ -32,6 +34,7 @@ export async function getSettings() {
   return {
     mode: env().INSTAGRAM_MODE,
     llm: llmStatus(),
+    alertsReady: alertsReady(),
     account,
     lastTickAt: state?.lastTickAt ?? null,
     lastTickError: state?.lastError ?? null,
@@ -39,12 +42,17 @@ export async function getSettings() {
   };
 }
 
-/** The two bot switches. After either is turned on, only new messages are answered. */
-export async function updateSettings(patch: { botEnabled?: boolean; aiReplies?: boolean }): Promise<void> {
+export type SettingsPatch = { botEnabled?: boolean; aiReplies?: boolean; alertsEnabled?: boolean };
+
+/** After either bot switch is turned on, only new messages are answered. */
+export async function updateSettings(patch: SettingsPatch): Promise<void> {
   const account = await requireAccount();
   const now = new Date();
   if (patch.aiReplies && !llmStatus().ready) {
     throw new ApiError("CONFLICT", "The AI is not set up. Add LLM_PROVIDER, GEMINI_API_KEY, and GEMINI_MODEL first.");
+  }
+  if (patch.alertsEnabled !== undefined) {
+    await db().instagramAccount.update({ where: { id: account.id }, data: { alertsEnabled: patch.alertsEnabled } });
   }
   if (patch.botEnabled !== undefined && patch.botEnabled !== account.botEnabled) {
     await db().instagramAccount.update({

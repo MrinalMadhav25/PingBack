@@ -396,7 +396,7 @@ function chatSkipReason(message: Message, conversation: Conversation, account: I
   return null;
 }
 
-async function markMessageSent(id: string, igId: string | null): Promise<void> {
+export async function markMessageSent(id: string, igId: string | null): Promise<void> {
   await db().$transaction(async (tx) => {
     const message = await tx.message.update({
       where: { id },

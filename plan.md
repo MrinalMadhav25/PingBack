@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is live. A real chat on 2026-12-29 collected name and phone and handed over an allergy question, but skipped the date. The fix (D54) and the Inbox page (D53) need a push, no database change. Next is Phase 5.
+**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is live. A real chat on 2026-12-29 collected name and phone and handed over an allergy question, but skipped the date. The fix (D54) and the Inbox page (D53) are live, and the direct chat link was confirmed on 2026-12-29. Phase 5 (inbox, replies, takeover, alerts) is built and passes all local tests. It needs a push, no database change, the Resend key (step 10b), and a check with a real chat. Next is Phase 6.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -119,8 +119,9 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D50 | Phase 4 choices. The AI gets `missingDetails` (a list) instead of one NEXT_FIELD, because the latest message may already give the next one. It fills `lead` only with what the latest message adds. Code also finds phone numbers itself, and tells the AI when a number looks wrong. The bot never repeats a phone number or budget, so the price guard has no budget exception | "Tomorrow" must not be worked out again on a later day, and a price that a customer names must never look agreed | One next field, extracting from the whole chat |
 | D51 | Handover works fully from Phase 4: one fixed message, then the chat is paused with its reason. Settings lists "Chats waiting for you" with Resume bot (`GET /api/conversations`, `PATCH /api/conversations/:id`), until the inbox replaces it in Phase 5. This ends D45 | A paused chat needs a way to resume | Waiting for the inbox |
 | D52 | Flash-Lite stays. `npm run test:bot` on 2026-12-28: 33 of 33 cases passed with `gemini-3.5-flash-lite` | All targets in section 15 are met | Flash |
-| D53 | The waiting list moved from Settings to its own Inbox page on 2026-12-29, before Phase 5. It shows the last 6 messages in full and "Open in Instagram". The link `instagram.com/direct/t/<number>/` uses the chat number inside Meta's message IDs. Meta does not document this, so without a number the link opens the profile | Owner request | Keeping it in Settings until Phase 5 |
+| D53 | The waiting list moved from Settings to its own Inbox page on 2026-12-29, before Phase 5. It shows the last 6 messages in full and "Open in Instagram". The link `instagram.com/direct/t/<number>/` uses the chat number inside Meta's message IDs. Meta does not document this, so without a number the link opens the profile. The DM poll fills in missing numbers for the latest 10 chats | Owner request | Keeping it in Settings until Phase 5 |
 | D54 | The bot must ask for the date before name and phone. The AI names the detail it asks for (`asksFor`), and code asks for one new draft when the order is wrong. The second draft is accepted, because the customer may have refused a detail. The AI also no longer sees messages from before a silence of 12 hours, and a saved date in the past counts as missing | In a real chat the bot took the date from an older order and never asked | Prompt wording alone: it still failed one of 36 bot cases |
+| D55 | Phase 5 choices. An echo from webhook or polling counts as the owner's reply only if its ID is not saved, no send of ours is still open (checked again every 20 seconds for up to 3 minutes), it is newer than `handledThroughAt`, and it is under 1 hour old. A pause while the AI writes drops the whole draft, also a handover. A manual reply also saves a `message.send` job for 60 seconds later, in case the request stops halfway. Ending the complete pause moves `aiRepliesSince`, which has the same effect as setting `handledThroughAt` for all chats. This ends D45 | On 2026-12-29, 31 of 32 messages from our account in production had a known ID. The other one was typed by the owner | Comparing text only |
 
 ---
 
@@ -841,7 +842,7 @@ Every route except the four public ones calls `requireAdmin()`. Every change als
 | `GET /api/overview` | | `{ chats, leads, qualifiedLeads, commentsHandled, upcomingPosts: Post[], warnings: [{ code, message }] }` |
 | `POST /api/jobs/kick` | | `{ started }`. Runs a tick if the last began over 15 s ago |
 | `GET /api/conversations` | `?filter=all\|bot\|human\|attention&q=` | items: `{ id, username, displayName, lastMessagePreview, lastMessageAt, unreadCount, botPaused, pauseReason, needsAttention, windowClosesAt }` |
-| `GET /api/conversations/:id` | `?after=<ISO>` | `{ conversation, lead, messages: [{ id, sender, kind, purpose, text, attachmentUrl, reaction, status, error, sentAt }] }` |
+| `GET /api/conversations/:id` | | The latest 60 messages. `{ conversation, lead, messages: [{ id, sender, kind, purpose, text, attachmentUrl, reaction, status, error, sentAt }] }` |
 | `PATCH /api/conversations/:id` | `{ botPaused?: boolean, markRead?: true, needsAttention?: false }` | Updated conversation |
 | `POST /api/conversations/:id/messages` | `{ text, clientId: uuid }` | `{ message }`. Pauses the bot. 409 `WINDOW_CLOSED` if late. The same `clientId` returns the same message |
 | `DELETE /api/contacts/:id` | | `{ deleted: true }`. Removes contact, chat, lead, and personal data in comments and events |
@@ -1427,7 +1428,7 @@ While a dashboard tab is visible, it calls `/api/jobs/kick` every 20 seconds. Th
 ## 12. Reliability
 
 ### Job runner
-Types: `event.process`, `comment.public_reply`, `comment.private_reply`, `conversation.reply`, `echo.check`, `contact.profile`, `message.reconcile`, `poll.comments`, `poll.dms`, `post.advance`, `post.first_comment`, `token.check`, `alert.send`, `cleanup.daily`.
+Types: `event.process`, `comment.public_reply`, `comment.private_reply`, `conversation.reply`, `contact.profile`, `message.reconcile`, `poll.comments`, `poll.dms`, `post.advance`, `post.first_comment`, `token.check`, `alert.send`, `cleanup.daily`.
 
 Claim query, one statement:
 ```sql
@@ -1800,12 +1801,13 @@ The dev database is in Sydney (`ap-southeast-2`). That is only slower for develo
 **Goal:** the admin can see and control every chat.
 
 **Tasks**
-- [ ] Add conversation routes and inbox UI with polling, filters, badges, unread count, and lead panel.
-- [ ] Add pause, resume, manual reply, window countdown, and byte counter.
-- [ ] Add echo handling and `echo.check`.
-- [ ] Add the complete pause button in the header, the banner, and resume logic.
-- [ ] Add `alert.send` with the handover and qualified lead alerts, and the Settings test button. Owner: section 4, step 10b.
-- [ ] Add tests for pause during generation, echo cases, and `clientId`.
+- [x] Add conversation routes and inbox UI with polling, filters, badges, unread count, and lead panel.
+- [x] Add pause, resume, manual reply, window countdown, and byte counter.
+- [x] Add echo handling. An unclear echo runs its own job again, so there is no `echo.check` (D55).
+- [x] Add the complete pause button in the header, the banner, and resume logic.
+- [x] Add `alert.send` with the handover and qualified lead alerts, and the Settings test button.
+- [ ] Owner: section 4, step 10b, then send a test email.
+- [x] Add tests for pause during generation, echo cases, and `clientId`.
 
 **Files:** `src/app/api/conversations/*`, `src/app/dashboard/inbox/*`, `src/components/inbox/*`, `src/lib/services/{conversations,send,alerts}.ts`, `src/app/dashboard/layout.tsx`, `src/app/api/settings/*`, `tests/*`.
 

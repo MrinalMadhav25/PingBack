@@ -3,6 +3,7 @@ import { leadFields, type LeadField, type LeadKey } from "@/config/lead-fields";
 import type { Lead, Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { findLeadChanges, isComplete, qualify, type LeadValues } from "@/lib/leads";
+import { queueAlert } from "@/lib/services/alerts";
 import { istParts } from "@/lib/time";
 
 const fields: readonly LeadField[] = leadFields;
@@ -46,6 +47,7 @@ export async function saveLeadDetails(contactId: string, extracted: LeadValues, 
       data.customFields = { ...(lead.customFields as Prisma.JsonObject), ...custom };
     }
     if (Object.keys(data).length > 0) await tx.lead.update({ where: { id: lead.id }, data });
+    if (data.qualifiedAt) await queueAlert(tx, { event: "qualified", contactId }, contactId);
     return values;
   });
 }

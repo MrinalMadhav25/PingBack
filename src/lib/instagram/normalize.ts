@@ -32,6 +32,11 @@ export const messageEventSchema = z.object({
   at: z.iso.datetime(),
 });
 
+/** A message that our own account sent, from PingBack or from the Instagram app. */
+export const echoEventSchema = messageEventSchema
+  .omit({ fromId: true, username: true, deleted: true })
+  .extend({ kind: z.literal("ECHO"), customerId: z.string() });
+
 export const reactionEventSchema = z.object({
   kind: z.literal("REACTION"),
   igAccountId: z.string(),
@@ -42,16 +47,23 @@ export const reactionEventSchema = z.object({
   at: z.iso.datetime(),
 });
 
-export const eventSchema = z.discriminatedUnion("kind", [commentEventSchema, messageEventSchema, reactionEventSchema]);
+export const eventSchema = z.discriminatedUnion("kind", [
+  commentEventSchema,
+  messageEventSchema,
+  echoEventSchema,
+  reactionEventSchema,
+]);
 
 export type CommentEventData = z.infer<typeof commentEventSchema>;
 export type MessageEventData = z.infer<typeof messageEventSchema>;
+export type EchoEventData = z.infer<typeof echoEventSchema>;
 export type ReactionEventData = z.infer<typeof reactionEventSchema>;
 export type NormalizedEvent = z.infer<typeof eventSchema>;
 
 export function dedupeKey(event: NormalizedEvent): string {
   if (event.kind === "COMMENT") return `comment:${event.commentId}`;
   if (event.kind === "MESSAGE") return `message:${event.messageId}${event.deleted ? ":deleted" : ""}`;
+  if (event.kind === "ECHO") return `echo:${event.messageId}`;
   return `reaction:${event.messageId}:${event.fromId}:${event.at}`;
 }
 
@@ -68,6 +80,7 @@ const commentChange = z.object({
 });
 const messaging = z.object({
   sender: z.object({ id }),
+  recipient: z.object({ id }).optional(),
   timestamp: z.number(),
   message: z
     .object({
@@ -123,9 +136,12 @@ export function normalizeWebhook(payload: unknown): NormalizedEvent[] {
 function normalizeMessaging(item: unknown, igAccountId: string): NormalizedEvent[] {
   const parsed = messaging.safeParse(item);
   if (!parsed.success) return [];
-  const { sender, timestamp, message, reaction } = parsed.data;
-  // Our own messages come back as echoes. Phase 5 uses them to notice replies from the phone.
-  if (sender.id === igAccountId || message?.is_echo) return [];
+  const { sender, recipient, timestamp, message, reaction } = parsed.data;
+  if (sender.id === igAccountId || message?.is_echo) {
+    if (!message?.is_echo || message.is_deleted || !recipient) return [];
+    const at = fromUnix(timestamp).toISOString();
+    return [{ kind: "ECHO", igAccountId, customerId: recipient.id, at, ...readContent(message) }];
+  }
   const base = { igAccountId, fromId: sender.id, at: fromUnix(timestamp).toISOString() };
 
   if (reaction) {
@@ -133,21 +149,21 @@ function normalizeMessaging(item: unknown, igAccountId: string): NormalizedEvent
     return [{ ...base, kind: "REACTION", messageId: messageKey(reaction.mid), emoji }];
   }
   if (!message) return [];
+  return [
+    { ...base, kind: "MESSAGE", username: null, deleted: message.is_deleted ?? false, ...readContent(message) },
+  ];
+}
+
+function readContent(message: NonNullable<z.infer<typeof messaging>["message"]>) {
   const attachment = message.attachments?.[0];
   const text = message.text?.trim() || null;
-  return [
-    {
-      ...base,
-      kind: "MESSAGE",
-      messageId: messageKey(message.mid),
-      threadId: threadKey(message.mid),
-      username: null,
-      type: toKind(text, attachment?.type),
-      text,
-      attachmentUrl: attachment?.payload?.url ?? null,
-      deleted: message.is_deleted ?? false,
-    },
-  ];
+  return {
+    messageId: messageKey(message.mid),
+    threadId: threadKey(message.mid),
+    type: toKind(text, attachment?.type),
+    text,
+    attachmentUrl: attachment?.payload?.url ?? null,
+  };
 }
 
 /** A message with text can be answered like any other, whatever is attached to it. */
@@ -171,23 +187,24 @@ function toKind(text: string | null, attachmentType: string | undefined): Messag
   }
 }
 
-/** Customer messages of one chat, oldest first. */
+/** The messages of one chat, oldest first. Our own ones become echoes. */
 export function normalizePolledChat(chat: InstagramChat, igAccountId: string): NormalizedEvent[] {
+  const customerId = chat.participantIds.find((id) => id !== igAccountId);
   return chat.messages
-    .filter((message) => message.fromId !== null && message.fromId !== igAccountId)
-    .map((message) => ({
-      kind: "MESSAGE" as const,
-      igAccountId,
-      messageId: messageKey(message.id),
-      threadId: threadKey(message.id),
-      fromId: message.fromId!,
-      username: message.fromUsername,
-      type: message.text ? ("TEXT" as const) : message.kind,
-      text: message.text || null,
-      attachmentUrl: message.attachmentUrl,
-      deleted: false,
-      at: message.at.toISOString(),
-    }))
+    .flatMap((message): NormalizedEvent[] => {
+      const content = {
+        igAccountId,
+        messageId: messageKey(message.id),
+        threadId: threadKey(message.id),
+        type: message.text ? ("TEXT" as const) : message.kind,
+        text: message.text || null,
+        attachmentUrl: message.attachmentUrl,
+        at: message.at.toISOString(),
+      };
+      if (message.fromId === igAccountId) return customerId ? [{ kind: "ECHO", customerId, ...content }] : [];
+      if (message.fromId === null) return [];
+      return [{ kind: "MESSAGE", fromId: message.fromId, username: message.fromUsername, deleted: false, ...content }];
+    })
     .sort((a, b) => a.at.localeCompare(b.at));
 }
 

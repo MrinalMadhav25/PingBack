@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AlertsCard } from "@/components/settings/alerts-card";
 import { BotSwitches } from "@/components/settings/bot-switches";
 import { CheckAccess } from "@/components/settings/check-access";
 import { ConnectForm } from "@/components/settings/connect-form";
@@ -75,6 +76,7 @@ export function SettingsView() {
           onChanged={load}
         />
       )}
+      {account && <AlertsCard ready={settings.alertsReady} enabled={account.alertsEnabled} onChanged={load} />}
 
       <Card title="Background work">
         <p>Last run: {settings.lastTickAt ? formatIst(settings.lastTickAt) : "Never"}</p>

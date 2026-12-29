@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { KickTimer } from "@/app/dashboard/kick-timer";
 import { signOut } from "@/app/login/actions";
+import { BotBar } from "@/components/bot-bar";
 
 export const metadata: Metadata = { title: "Dashboard | PingBack" };
 
@@ -29,7 +30,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
               </Link>
             ))}
           </nav>
-          <form action={signOut} className="ml-auto">
+          <span className="flex-1" />
+          <BotBar />
+          <form action={signOut}>
             <button type="submit" className="text-sm text-muted hover:underline">
               Sign out
             </button>

@@ -1,120 +1,19 @@
-import { randomInt } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { fixedTexts } from "@/config/business";
 import { CHAT } from "@/config/limits";
 import { encryptSecret } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import { InstagramError } from "@/lib/instagram/errors";
 import { mockInstagram } from "@/lib/instagram/mock";
-import type { MessageEventData } from "@/lib/instagram/normalize";
 import { handlers } from "@/lib/jobs/handlers";
 import { RescheduleJob, RetryJob } from "@/lib/jobs/types";
-import { defaultAnswer, mockLlm } from "@/lib/llm/mock";
+import { defaultAnswer } from "@/lib/llm/mock";
 import { LlmError } from "@/lib/llm/types";
 import { checkAccess } from "@/lib/services/accounts";
-import { resumeChat } from "@/lib/services/conversations";
+import { resumeChat } from "@/lib/services/inbox";
 import { ingestEvents } from "@/lib/services/ingest";
 import { pollChats } from "@/lib/services/polling";
-
-// Every test has its own account and customer, so they run at the same time.
-const accountIds: string[] = [];
-const customerIds: string[] = [];
-const newId = () => `98${Date.now()}${randomInt(100_000, 999_999)}`;
-const HOUR = 3_600_000;
-
-/** The pretend AI finds the script of a test by the customer ID that each message contains. */
-type Script = (allText: string, call: number) => unknown;
-const scripts = new Map<string, { run: Script; calls: number }>();
-mockLlm.answer = ({ turns }) => {
-  const text = turns.map((turn) => turn.text).join("\n");
-  const script = [...scripts].find(([id]) => text.includes(id))?.[1];
-  return script ? script.run(text, ++script.calls) : defaultAnswer(text);
-};
-const failures = new Map<string, () => InstagramError | undefined>();
-mockInstagram.beforeReply = ({ to }) => {
-  const error = failures.get(to)?.();
-  if (error) throw error;
-};
-const sentTo = (customer: string) => mockInstagram.sent.filter((item) => item.to === customer).map((item) => item.text);
-const answer = (reply: string, change: object = {}) => ({ ...defaultAnswer(""), reply, ...change });
-
-async function setup(change: { aiRepliesSince?: Date | null } = {}) {
-  const account = await db().instagramAccount.create({
-    data: {
-      igUserId: newId(),
-      username: "test.bakery",
-      tokenEncrypted: encryptSecret("test-token"),
-      tokenIssuedAt: new Date(),
-      connectedAt: new Date(Date.now() - 48 * HOUR),
-      aiRepliesSince: new Date(Date.now() - 48 * HOUR),
-      nextDmPollAt: new Date(Date.now() + 24 * HOUR),
-      ...change,
-    },
-  });
-  const customer = newId();
-  accountIds.push(account.id);
-  customerIds.push(customer);
-  const message = (text: string | null, more: Partial<MessageEventData> = {}): MessageEventData => ({
-    kind: "MESSAGE",
-    igAccountId: account.igUserId,
-    messageId: `${customer}${randomInt(100_000, 999_999)}`,
-    threadId: null,
-    fromId: customer,
-    username: null,
-    type: "TEXT",
-    text: text && `${text} ${customer}`,
-    attachmentUrl: null,
-    deleted: false,
-    at: new Date().toISOString(),
-    ...more,
-  });
-  /** Saves messages one after the other, without answering them yet. */
-  const receive = async (...events: MessageEventData[]) => {
-    for (const event of events) {
-      await ingestEvents([event], "WEBHOOK");
-      const key = `event:message:${event.messageId}${event.deleted ? ":deleted" : ""}`;
-      const job = await db().job.findUniqueOrThrow({ where: { dedupeKey: key } });
-      await handlers[job.type](job);
-    }
-  };
-  const chat = () =>
-    db().conversation.findFirstOrThrow({
-      where: { contact: { accountId: account.id, igsid: customer } },
-      include: { messages: { orderBy: { createdAt: "asc" } }, contact: { include: { lead: true } } },
-    });
-  const jobs = async (type: string) => {
-    const { id, messages } = await chat();
-    const ids = [id, ...messages.map((item) => item.id)];
-    return db().job.findMany({
-      where: { type, OR: ids.map((value) => ({ dedupeKey: { contains: value } })) },
-      orderBy: { createdAt: "asc" },
-    });
-  };
-  const runAll = async (type: string) => {
-    for (const job of await jobs(type)) await handlers[job.type](job);
-  };
-  /** Receives one message and answers it. */
-  const say = async (text: string) => {
-    await receive(message(text));
-    const newest = (await jobs("conversation.reply")).at(-1)!;
-    await handlers[newest.type](newest);
-  };
-  return { account, customer, message, receive, chat, jobs, runAll, say };
-}
-
-afterAll(async () => {
-  const chats = await db().conversation.findMany({
-    where: { contact: { accountId: { in: accountIds } } },
-    select: { id: true, contactId: true, messages: { select: { id: true } } },
-  });
-  const ids = [...customerIds, ...accountIds, ...chats.flatMap((c) => [c.id, c.contactId, ...c.messages.map((m) => m.id)])];
-  await Promise.all([
-    db().job.deleteMany({ where: { OR: ids.map((id) => ({ dedupeKey: { contains: id } })) } }),
-    db().inboundEvent.deleteMany({ where: { OR: customerIds.map((id) => ({ dedupeKey: { contains: id } })) } }),
-    db().instagramAccount.deleteMany({ where: { id: { in: accountIds } } }),
-  ]);
-  await db().$disconnect();
-});
+import { HOUR, answer, failures, scripts, sentTo, setup, newId } from "../helpers/chat";
 
 describe.concurrent("chat replies", () => {
   it("answers a message and keeps the chat, contact, and lead", async () => {
@@ -438,6 +337,9 @@ describe.concurrent("chat replies", () => {
     const { lead: second } = (await t.chat()).contact;
     expect(second).toMatchObject({ status: "QUALIFIED", name: "Riya", phone: "+919876543210", occasion: null });
     expect(second!.qualifiedAt).not.toBeNull();
+    await t.say("thanks, that is all"); // Still qualified, but no second alert.
+    const alerts = await db().job.findMany({ where: { type: "alert.send", dedupeKey: { contains: second!.contactId } } });
+    expect(alerts.map((job) => job.payload)).toEqual([{ event: "qualified", contactId: second!.contactId }]);
   });
 
   it("does not show the AI an older order from the same chat", async () => {
@@ -514,12 +416,21 @@ describe.concurrent("chat replies", () => {
     ];
     await pollChats(t.account.id);
     const events = await db().inboundEvent.findMany({ where: { dedupeKey: { contains: t.customer } } });
-    expect(events.map((event) => event.dedupeKey)).toEqual([`message:${t.customer}2`]);
+    expect(events.map((event) => event.dedupeKey).sort()).toEqual([`echo:${t.customer}3`, `message:${t.customer}2`]);
     const job = await db().job.findUniqueOrThrow({ where: { dedupeKey: `event:message:${t.customer}2` } });
     await handlers[job.type](job);
     expect((await t.chat()).contact.username).toBe("test.customer");
     expect(await t.jobs("conversation.reply")).toHaveLength(1);
     const { dmPollCursorAt } = await db().instagramAccount.findUniqueOrThrow({ where: { id: t.account.id } });
     expect(dmPollCursorAt).not.toBeNull();
+
+    // An older chat gets its number for "Open in Instagram", even without a new customer message.
+    expect((await t.chat()).igConversationId).toBeNull();
+    const number = `34${Date.now()}`;
+    const id = Buffer.from(`ig_dm_item:1:IGMessageID:1:${number}:12345678901`).toString("base64").replaceAll("Z", "ZA");
+    const [chat] = mockInstagram.chats;
+    mockInstagram.chats = [{ ...chat, updatedAt: new Date(0), messages: [message(id, t.account.igUserId, 0)] }];
+    await pollChats(t.account.id);
+    expect((await t.chat()).igConversationId).toBe(number);
   });
 });

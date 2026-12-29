@@ -80,7 +80,7 @@ describe.concurrent("job queue", () => {
   it("runs handlers and applies each result", async () => {
     const { type, key } = ownType();
     await enqueue(["ok", "later", "never", "error"].map((name) => ({ type, dedupeKey: key(name), payload: { name } })));
-    const later = new Date(Date.now() + 10_000);
+    const later = new Date(Date.now() + 600_000);
     const done = await runJobs({
       handlers: {
         [type]: async (job) => {

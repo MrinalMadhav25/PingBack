@@ -2,9 +2,11 @@ import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { eventSchema } from "@/lib/instagram/normalize";
-import type { JobHandlers } from "@/lib/jobs/types";
+import { RescheduleJob, type JobHandlers } from "@/lib/jobs/types";
+import { sendAlert } from "@/lib/services/alerts";
 import { handleComment } from "@/lib/services/comments";
 import { handleMessage, handleReaction, loadProfile } from "@/lib/services/conversations";
+import { handleEcho } from "@/lib/services/echoes";
 import { replyToConversation } from "@/lib/services/reply";
 import { pollChats, pollComments } from "@/lib/services/polling";
 import { reconcileMessage, reconcileReply, sendCommentReply, sendMessage } from "@/lib/services/send";
@@ -26,8 +28,10 @@ export const handlers: JobHandlers = {
       const data = eventSchema.parse(event.payload);
       if (data.kind === "COMMENT") await handleComment(data, event.source);
       else if (data.kind === "MESSAGE") await handleMessage(data);
+      else if (data.kind === "ECHO") await handleEcho(data);
       else await handleReaction(data);
     } catch (error) {
+      if (error instanceof RescheduleJob) throw error;
       const message = error instanceof Error ? error.message.slice(0, 500) : "Unknown error";
       await db().inboundEvent.update({ where: { id: eventId }, data: { error: message } });
       throw error;
@@ -47,6 +51,7 @@ export const handlers: JobHandlers = {
     return chat.success ? reconcileMessage(chat.data) : reconcileReply(reconcileJob.parse(job.payload));
   },
   "contact.profile": (job) => loadProfile(z.object({ contactId: z.string() }).parse(job.payload).contactId),
+  "alert.send": sendAlert,
   "poll.comments": (job) => pollComments(accountJob.parse(job.payload).accountId),
   "poll.dms": (job) => pollChats(accountJob.parse(job.payload).accountId),
 };
