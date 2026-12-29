@@ -103,7 +103,8 @@ export function ChatThread({ id, onBack }: { id: string; onBack: () => void }) {
       {lead && (
         <section className="mt-6 rounded-lg border border-line bg-surface p-4">
           <div className="flex flex-wrap items-baseline gap-3">
-            <h3 className="font-semibold">Lead: {leadStatusLabels[lead.status]}</h3>
+            <h3 className="font-semibold">Customer details</h3>
+            <span className="text-muted">Status: {leadStatusLabels[lead.status]}</span>
             <Link href={`/dashboard/leads?lead=${encodeURIComponent(lead.id)}`} className="underline">
               Edit lead
             </Link>

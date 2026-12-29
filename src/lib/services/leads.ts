@@ -19,6 +19,20 @@ export function leadValues(lead: Lead): LeadValues {
   return values;
 }
 
+/**
+ * Every contact has a lead row, so that no detail is lost. It counts as a lead once the customer
+ * names a product or leaves a phone number or email, or once the owner decides the outcome.
+ */
+export const showsInterest = {
+  OR: [
+    { productInterest: { not: null } },
+    { phone: { not: null } },
+    { email: { not: null } },
+    { qualifiedAt: { not: null } },
+    { status: { in: ["WON", "LOST"] } },
+  ],
+} satisfies Prisma.LeadWhereInput;
+
 /** The opposite of leadValues, for the values that change. */
 export function leadColumns(lead: Pick<Lead, "customFields">, changes: LeadValues): Prisma.LeadUpdateInput {
   const data: Prisma.LeadUpdateInput = {};

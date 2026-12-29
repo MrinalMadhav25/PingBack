@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api-error";
 import { db } from "@/lib/db";
 import { leadsToCsv } from "@/lib/lead-csv";
 import { isComplete, parseLeadValue, qualify, type LeadValues } from "@/lib/leads";
-import { leadColumns, leadValues } from "@/lib/services/leads";
+import { leadColumns, leadValues, showsInterest } from "@/lib/services/leads";
 import { toLatinDigits } from "@/lib/text";
 
 const MAX_EXPORT = 5000;
@@ -64,6 +64,7 @@ function searchWhere(accountId: string, { q, status }: Pick<LeadQuery, "q" | "st
   return {
     status,
     contact: { accountId },
+    AND: showsInterest,
     ...(q && {
       OR: [
         { contact: { username: contains } },

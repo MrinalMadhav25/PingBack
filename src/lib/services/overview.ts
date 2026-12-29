@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { llmStatus } from "@/lib/llm/client";
+import { showsInterest } from "@/lib/services/leads";
 
 const TICK_LATE_MS = 7 * 60_000;
 const TOKEN_WARNING_DAYS = 10;
@@ -24,9 +25,9 @@ export async function getOverview() {
   const accountId = account?.id ?? "";
   const lead = { contact: { accountId } };
   const [chats, waitingChats, leads, qualifiedLeads, commentsHandled, failedReplies, failedJobs] = await Promise.all([
-    db().conversation.count({ where: { ...lead, lastInboundAt: { not: null } } }),
+    db().conversation.count({ where: lead }),
     db().conversation.count({ where: { ...lead, needsAttention: true } }),
-    db().lead.count({ where: lead }),
+    db().lead.count({ where: { ...lead, ...showsInterest } }),
     db().lead.count({ where: { ...lead, qualifiedAt: { not: null } } }),
     db().commentEvent.count({ where: { accountId, outcome: "MATCHED" } }),
     db().commentEvent.count({

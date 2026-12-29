@@ -71,6 +71,19 @@ describe.concurrent("leads", () => {
     expect(await updateLead(account, lead.id, { status: "NEW" })).toMatchObject({ status: "NEW" });
   });
 
+  it("lists a customer only after they show interest or the owner decides the outcome", async () => {
+    const [{ account, lead }, other] = await Promise.all([withLead(), withLead()]);
+    const count = async (id: string) => (await listLeads(id, { q: "", limit: 50 })).items.length;
+    await updateLead(account, lead.id, { values: { name: "Asha" } });
+    expect(await count(account.id)).toBe(0);
+    expect(await exportLeads(account.id, { q: "" })).not.toContain("Asha");
+    await updateLead(account, lead.id, { values: { productInterest: "Brownies" } });
+    expect(await count(account.id)).toBe(1);
+    expect(await count(other.account.id)).toBe(0);
+    await updateLead(other.account, other.lead.id, { status: "LOST" });
+    expect(await count(other.account.id)).toBe(1);
+  });
+
   it("saves nothing when one value is wrong, and unlocks an emptied field", async () => {
     const { account, lead } = await withLead();
     await expect(updateLead(account, lead.id, { values: { name: "Asha", phone: "123" } })).rejects.toMatchObject({

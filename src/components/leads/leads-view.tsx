@@ -88,7 +88,7 @@ function LeadList({ filter, onOpen }: { filter: string; onOpen: (id: string) => 
       {error && <Notice tone="error">{error}</Notice>}
       {page.items.length === 0 && (
         <p className="text-muted">
-          {filter ? "No lead matches this search." : "No leads yet. A customer becomes a lead when they write to you."}
+          {filter ? "No lead matches this search." : "No leads yet. A customer becomes a lead when they name a product or leave a phone number or email."}
         </p>
       )}
       <ul className="space-y-3">
