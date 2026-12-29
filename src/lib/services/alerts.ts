@@ -16,6 +16,7 @@ const FROM = "PingBack <onboarding@resend.dev>";
 const alertSchema = z.discriminatedUnion("event", [
   z.object({ event: z.literal("handover"), contactId: z.string(), reason: z.enum(PauseReason) }),
   z.object({ event: z.literal("qualified"), contactId: z.string() }),
+  z.object({ event: z.literal("token"), accountId: z.string(), problem: z.enum(["invalid", "blocked"]) }),
 ]);
 type Alert = z.infer<typeof alertSchema>;
 type Email = { subject: string; text: string };
@@ -34,16 +35,22 @@ export async function queueAlert(tx: Prisma.TransactionClient, alert: Alert, uni
 
 export async function sendAlert(job: Pick<Job, "payload" | "dedupeKey" | "id">): Promise<void> {
   const alert = alertSchema.parse(job.payload);
+  const key = job.dedupeKey ?? job.id;
+  if (alert.event === "token") {
+    const account = await db().instagramAccount.findUnique({ where: { id: alert.accountId } });
+    if (account?.alertsEnabled && alertsReady()) await sendEmail(writeTokenEmail(alert.problem), key);
+    return;
+  }
   const contact = await db().contact.findUnique({
     where: { id: alert.contactId },
     select: { username: true, account: { select: { alertsEnabled: true } }, conversation: { select: { id: true } } },
   });
   if (!contact?.account.alertsEnabled || !alertsReady()) return;
-  await sendEmail(writeEmail(alert, contact.username, contact.conversation?.id), job.dedupeKey ?? job.id);
+  await sendEmail(writeEmail(alert, contact.username, contact.conversation?.id), key);
 }
 
 /** Never contains message text or a phone number, because email is less private than the dashboard. */
-export function writeEmail(alert: Alert, username: string | null, conversationId?: string): Email {
+export function writeEmail(alert: Exclude<Alert, { event: "token" }>, username: string | null, conversationId?: string): Email {
   const name = username ? `@${username}` : "A customer";
   const link = `${env().APP_URL}/dashboard/inbox${conversationId ? `?chat=${conversationId}` : ""}`;
   if (alert.event === "qualified") {
@@ -56,6 +63,19 @@ export function writeEmail(alert: Alert, username: string | null, conversationId
     subject: `${name} needs you: ${pauseLabels[alert.reason]}`,
     text: `The bot handed over the chat with ${name} and stays quiet there.\nReason: ${pauseLabels[alert.reason]}\n\nOpen the chat:\n${link}`,
   };
+}
+
+export function writeTokenEmail(problem: "invalid" | "blocked"): Email {
+  const link = `${env().APP_URL}/dashboard/settings`;
+  return problem === "blocked"
+    ? {
+        subject: "PingBack stopped: Meta blocked the app",
+        text: `PingBack cannot read or send anything on Instagram.\nLook for an alert at developers.facebook.com/apps, then press Check now in Settings:\n${link}`,
+      }
+    : {
+        subject: "PingBack stopped: a new access token is needed",
+        text: `Instagram no longer accepts the access token, so PingBack cannot read or send anything.\nGenerate a new token and paste it in Settings:\n${link}`,
+      };
 }
 
 export async function sendTestAlert(): Promise<void> {

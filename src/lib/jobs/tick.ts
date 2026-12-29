@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { recoverStaleJobs } from "@/lib/jobs/claim";
 import { REPLY_LOOK_AHEAD_MS, runJobs } from "@/lib/jobs/runner";
+import { queueDailyJobs } from "@/lib/services/daily";
 import { queueDuePolls } from "@/lib/services/polling";
 
 const KICK_GAP_MS = 15_000;
@@ -26,13 +27,14 @@ export async function tryStartKick(): Promise<boolean> {
   return count === 1;
 }
 
-/** The work of a tick. Later phases also queue due posts and daily jobs before running jobs. */
+/** The work of a tick. Phase 7 also queues due posts here. */
 export async function runTick(): Promise<void> {
   const startedAt = Date.now();
   let lastError: string | null = null;
   try {
     await recoverStaleJobs();
     await queueDuePolls();
+    await queueDailyJobs();
     await runJobs({ lookAheadMs: REPLY_LOOK_AHEAD_MS });
   } catch (error) {
     lastError = (error instanceof Error ? error.message : "Unknown error").slice(0, 500);

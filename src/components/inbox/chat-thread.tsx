@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { nameOf, quietReason } from "@/components/inbox/chat-list";
 import { ReplyBox } from "@/components/inbox/reply-box";
@@ -101,7 +102,12 @@ export function ChatThread({ id, onBack }: { id: string; onBack: () => void }) {
       </div>
       {lead && (
         <section className="mt-6 rounded-lg border border-line bg-surface p-4">
-          <h3 className="font-semibold">Lead: {leadStatusLabels[lead.status]}</h3>
+          <div className="flex flex-wrap items-baseline gap-3">
+            <h3 className="font-semibold">Lead: {leadStatusLabels[lead.status]}</h3>
+            <Link href={`/dashboard/leads?lead=${encodeURIComponent(lead.id)}`} className="underline">
+              Edit lead
+            </Link>
+          </div>
           {lead.details.length === 0 ? (
             <p className="mt-2 text-muted">No details yet.</p>
           ) : (

@@ -6,6 +6,7 @@ import { RescheduleJob, type JobHandlers } from "@/lib/jobs/types";
 import { sendAlert } from "@/lib/services/alerts";
 import { handleComment } from "@/lib/services/comments";
 import { handleMessage, handleReaction, loadProfile } from "@/lib/services/conversations";
+import { checkTokenDaily, cleanUp } from "@/lib/services/daily";
 import { handleEcho } from "@/lib/services/echoes";
 import { replyToConversation } from "@/lib/services/reply";
 import { pollChats, pollComments } from "@/lib/services/polling";
@@ -52,6 +53,8 @@ export const handlers: JobHandlers = {
   },
   "contact.profile": (job) => loadProfile(z.object({ contactId: z.string() }).parse(job.payload).contactId),
   "alert.send": sendAlert,
+  "token.check": (job) => checkTokenDaily(accountJob.parse(job.payload).accountId),
+  "cleanup.daily": cleanUp,
   "poll.comments": (job) => pollComments(accountJob.parse(job.payload).accountId),
   "poll.dms": (job) => pollChats(accountJob.parse(job.payload).accountId),
 };

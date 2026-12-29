@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { RetryButton } from "@/components/retry-button";
 import { Button, Notice, Select } from "@/components/ui";
 import { usePolling } from "@/components/use-polling";
 import { api, type Json } from "@/lib/client-api";
@@ -103,8 +104,8 @@ function ActivityList({ filter }: { filter: ActivityFilter }) {
             </p>
             {item.outcome === "MATCHED" && (
               <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-                <Delivery label="Public reply" status={item.publicReplyStatus} error={item.publicReplyError} />
-                <Delivery label="DM" status={item.dmStatus} error={item.dmError} />
+                <Delivery id={item.id} target="public" status={item.publicReplyStatus} error={item.publicReplyError} />
+                <Delivery id={item.id} target="dm" status={item.dmStatus} error={item.dmError} />
               </dl>
             )}
           </li>
@@ -125,14 +126,22 @@ function ActivityList({ filter }: { filter: ActivityFilter }) {
   );
 }
 
-function Delivery({ label, status, error }: { label: string; status: Item["dmStatus"]; error: string | null }) {
+type DeliveryProps = { id: string; target: "public" | "dm"; status: Item["dmStatus"]; error: string | null };
+
+function Delivery({ id, target, status, error }: DeliveryProps) {
   const { text, tone } = deliveries[status];
+  const label = target === "public" ? "Public reply" : "DM";
   return (
     <>
       <dt className="text-muted">{label}</dt>
       <dd>
         <span className={tone}>{text}</span>
         {error && <span className="text-muted">. {error}</span>}
+        {status === "FAILED" && (
+          <span className="mt-1 block">
+            <RetryButton path={`/api/comments/${id}/retry`} body={{ target }} about={label} />
+          </span>
+        )}
       </dd>
     </>
   );

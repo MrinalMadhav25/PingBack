@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is live. A real chat on 2026-12-29 collected name and phone and handed over an allergy question, but skipped the date. The fix (D54) and the Inbox page (D53) are live, and the direct chat link was confirmed on 2026-12-29. Phase 5 (inbox, replies, takeover, alerts) is built and passes all local tests. It needs a push, no database change, the Resend key (step 10b), and a check with a real chat. Next is Phase 6.
+**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is live. A real chat on 2026-12-29 collected name and phone and handed over an allergy question, but skipped the date. The fix (D54) and the Inbox page (D53) are live, and the direct chat link was confirmed on 2026-12-29. Phase 5 (inbox, replies, takeover, alerts) is live. On 2026-12-29 a real chat confirmed a reply from PingBack, a reply from the Instagram app that paused the bot, an allergy handover, and its alert email. Phase 6 (leads, home, FAQs, retries, daily checks) is built and passes all local tests on 2026-12-29, but is not pushed or tested live yet. After that comes Phase 7.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -122,6 +122,7 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D53 | The waiting list moved from Settings to its own Inbox page on 2026-12-29, before Phase 5. It shows the last 6 messages in full and "Open in Instagram". The link `instagram.com/direct/t/<number>/` uses the chat number inside Meta's message IDs. Meta does not document this, so without a number the link opens the profile. The DM poll fills in missing numbers for the latest 10 chats | Owner request | Keeping it in Settings until Phase 5 |
 | D54 | The bot must ask for the date before name and phone. The AI names the detail it asks for (`asksFor`), and code asks for one new draft when the order is wrong. The second draft is accepted, because the customer may have refused a detail. The AI also no longer sees messages from before a silence of 12 hours, and a saved date in the past counts as missing | In a real chat the bot took the date from an older order and never asked | Prompt wording alone: it still failed one of 36 bot cases |
 | D55 | Phase 5 choices. An echo from webhook or polling counts as the owner's reply only if its ID is not saved, no send of ours is still open (checked again every 20 seconds for up to 3 minutes), it is newer than `handledThroughAt`, and it is under 1 hour old. A pause while the AI writes drops the whole draft, also a handover. A manual reply also saves a `message.send` job for 60 seconds later, in case the request stops halfway. Ending the complete pause moves `aiRepliesSince`, which has the same effect as setting `handledThroughAt` for all chats. This ends D45 | On 2026-12-29, 31 of 32 messages from our account in production had a known ID. The other one was typed by the owner | Comparing text only |
+| D56 | Phase 6 choices. The token alert is sent when the account changes from connected to refused or blocked, at most once a day, not only by the daily check. An emptied lead field is unlocked, so the bot may fill it again. Deleting a customer blanks their comment rows instead of removing them, so polling cannot answer an old comment again. Polling ignores messages older than 7 days, because events are deleted after 14. Failed jobs are deleted after 30 days. FAQs with `alwaysHandover` tell the AI `handover: true`. The count of upcoming posts on Home comes with Phase 7. Database tests run 3 files at a time, because the free database closed connections with 6 | Safe repeats and safe deletion | Deleting comment rows; one alert for every failed check |
 
 ---
 
@@ -257,8 +258,8 @@ git push -u origin main
 - [x] Production URL: `https://ping-back-six.vercel.app`
 
 ### Step 10b. Resend, for email alerts (needed by Day 6)
-- [ ] Sign up at https://resend.com with the email that should receive alerts. Stay on the **Free** plan and do not add a domain.
-- [ ] Open **API Keys > Create API key** with sending access only. Save it as `RESEND_API_KEY`.
+- [x] Sign up at https://resend.com with the email that should receive alerts. Stay on the **Free** plan and do not add a domain.
+- [x] Open **API Keys > Create API key** with sending access only. Save it as `RESEND_API_KEY`.
 - [ ] After the first test alert, check the spam folder and mark it as not spam.
 
 ### Step 11. Webhooks (Day 2, after the probe route is deployed)
@@ -1092,11 +1093,11 @@ Automation never moves a status backwards and never changes WON or LOST. If fiel
 **UI states:** list loading, empty, no results, error with retry. Thread not selected, loading, active, paused with reason, attention, window closed, message sending, failed, unknown. Badges for Bot, Human, Attention, Unread.
 
 **Acceptance**
-- [ ] Pausing during generation prevents the reply.
-- [ ] A manual reply reaches Instagram and pauses the bot.
-- [ ] A reply from the phone pauses the bot, and the bot's own messages never do.
+- [x] Pausing during generation prevents the reply.
+- [x] A manual reply reaches Instagram and pauses the bot.
+- [x] A reply from the phone pauses the bot, and the bot's own messages never do.
 - [ ] Each automatic handover reason pauses the chat and shows its reason.
-- [ ] Pausing one chat does not affect another chat.
+- [x] Pausing one chat does not affect another chat.
 - [ ] Complete pause stops bot replies in every chat and on comments, including replies being written, while manual replies and scheduled posts still work.
 - [ ] After the complete pause ends, individually paused chats stay paused and old messages are not answered.
 
@@ -1806,7 +1807,7 @@ The dev database is in Sydney (`ap-southeast-2`). That is only slower for develo
 - [x] Add echo handling. An unclear echo runs its own job again, so there is no `echo.check` (D55).
 - [x] Add the complete pause button in the header, the banner, and resume logic.
 - [x] Add `alert.send` with the handover and qualified lead alerts, and the Settings test button.
-- [ ] Owner: section 4, step 10b, then send a test email.
+- [x] Owner: section 4, step 10b, then send a test email.
 - [x] Add tests for pause during generation, echo cases, and `clientId`.
 
 **Files:** `src/app/api/conversations/*`, `src/app/dashboard/inbox/*`, `src/components/inbox/*`, `src/lib/services/{conversations,send,alerts}.ts`, `src/app/dashboard/layout.tsx`, `src/app/api/settings/*`, `tests/*`.
@@ -1819,14 +1820,14 @@ The dev database is in Sydney (`ap-southeast-2`). That is only slower for develo
 **Goal:** all management pages are complete.
 
 **Tasks**
-- [ ] Leads list, search, filter, detail, edit, and CSV.
-- [ ] Full rules form with post picker and validation. Retry buttons in the activity log.
-- [ ] Home counts and warnings.
-- [ ] Settings: token status, **Check now** button, polling options, failed jobs, retry.
-- [ ] Token check and daily cleanup jobs, with the token alert. Contact deletion.
-- [ ] FAQ page and routes (Feature 7b).
+- [x] Leads list, search, filter, detail, edit, and CSV.
+- [x] Full rules form with post picker and validation. Retry buttons in the activity log.
+- [x] Home counts and warnings.
+- [x] Settings: token status, **Check now** button, polling options, failed jobs, retry.
+- [x] Token check and daily cleanup jobs, with the token alert. Contact deletion.
+- [x] FAQ page and routes (Feature 7b).
 
-**Files:** `src/app/api/{leads,rules,comments,overview,settings,contacts,jobs}/*`, `src/app/dashboard/{leads,rules,activity,settings}/*`, `src/app/dashboard/page.tsx`, `src/app/api/faqs/*`, `src/app/dashboard/faqs/*`, `src/lib/services/{tokens,cleanup,faqs}.ts`.
+**Files:** `src/app/api/{leads,rules,comments,overview,settings,contacts,jobs}/*`, `src/app/dashboard/{leads,rules,activity,settings}/*`, `src/app/dashboard/page.tsx`, `src/app/api/faqs/*`, `src/app/dashboard/faqs/*`, `src/lib/services/{leads-admin,overview,retry,daily,faqs}.ts`, `src/lib/{lead-csv,faq-input}.ts`.
 
 **Acceptance:** remaining Feature 3 criteria, the Feature 1 Retry button, all Feature 6 criteria, and Feature 7b.
 

@@ -1,10 +1,12 @@
 import "server-only";
+import { z } from "zod";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { ApiError } from "@/lib/api-error";
 import { llmStatus } from "@/lib/llm/client";
 import { alertsReady } from "@/lib/services/alerts";
 import { requireAccount } from "@/lib/services/accounts";
+import { visibleFailedJobs } from "@/lib/services/overview";
 
 /** Everything the Settings page shows. The token itself is never selected. */
 export async function getSettings() {
@@ -20,12 +22,15 @@ export async function getSettings() {
         botEnabled: true,
         aiRepliesSince: true,
         alertsEnabled: true,
+        commentPollEnabled: true,
+        commentPollSeconds: true,
+        dmPollEnabled: true,
+        dmPollSeconds: true,
       },
     }),
     db().systemState.findUnique({ where: { id: 1 } }),
     db().job.findMany({
-      // A block has its own warning, so its many failed checks are not listed.
-      where: { status: "FAILED", OR: [{ lastError: null }, { lastError: { not: "API access blocked." } }] },
+      where: visibleFailedJobs,
       orderBy: { finishedAt: "desc" },
       take: 20,
       select: { id: true, type: true, attempts: true, lastError: true, finishedAt: true },
@@ -42,7 +47,17 @@ export async function getSettings() {
   };
 }
 
-export type SettingsPatch = { botEnabled?: boolean; aiReplies?: boolean; alertsEnabled?: boolean };
+const seconds = z.number().int().min(30).max(3600).optional();
+export const settingsPatch = z.object({
+  botEnabled: z.boolean().optional(),
+  aiReplies: z.boolean().optional(),
+  alertsEnabled: z.boolean().optional(),
+  commentPollEnabled: z.boolean().optional(),
+  commentPollSeconds: seconds,
+  dmPollEnabled: z.boolean().optional(),
+  dmPollSeconds: seconds,
+});
+type SettingsPatch = z.infer<typeof settingsPatch>;
 
 /** After either bot switch is turned on, only new messages are answered. */
 export async function updateSettings(patch: SettingsPatch): Promise<void> {
@@ -51,9 +66,20 @@ export async function updateSettings(patch: SettingsPatch): Promise<void> {
   if (patch.aiReplies && !llmStatus().ready) {
     throw new ApiError("CONFLICT", "The AI is not set up. Add LLM_PROVIDER, GEMINI_API_KEY, and GEMINI_MODEL first.");
   }
-  if (patch.alertsEnabled !== undefined) {
-    await db().instagramAccount.update({ where: { id: account.id }, data: { alertsEnabled: patch.alertsEnabled } });
-  }
+  const { alertsEnabled, commentPollEnabled, commentPollSeconds, dmPollEnabled, dmPollSeconds } = patch;
+  await db().instagramAccount.update({
+    where: { id: account.id },
+    data: {
+      alertsEnabled,
+      commentPollEnabled,
+      commentPollSeconds,
+      dmPollEnabled,
+      dmPollSeconds,
+      // A new interval starts now, not after the old one ends.
+      ...((commentPollEnabled || commentPollSeconds) && { nextCommentPollAt: now }),
+      ...((dmPollEnabled || dmPollSeconds) && { nextDmPollAt: now }),
+    },
+  });
   if (patch.botEnabled !== undefined && patch.botEnabled !== account.botEnabled) {
     await db().instagramAccount.update({
       where: { id: account.id },

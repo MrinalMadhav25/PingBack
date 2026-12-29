@@ -23,6 +23,8 @@ export default defineConfig({
           name: "db",
           include: ["tests/integration/**/*.test.ts"],
           setupFiles: ["tests/helpers/dev-database-only.ts"],
+          // Each file opens 12 connections, and the free database closes them when there are too many.
+          maxWorkers: 3,
           maxConcurrency: 12,
           testTimeout: 120_000,
           hookTimeout: 60_000,

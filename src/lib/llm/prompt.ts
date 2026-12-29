@@ -6,7 +6,8 @@ import { istParts } from "@/lib/time";
 export type LeadState = { savedLead: LeadValues; missingDetails: string[]; phoneLooksWrong: boolean };
 export const emptyLeadState: LeadState = { savedLead: {}, missingDetails: [], phoneLooksWrong: false };
 
-export type Faq = { question: string; answer: string };
+/** `handover`: a person must take over after this answer. */
+export type Faq = { question: string; answer: string; handover?: boolean };
 
 /** `marker` is random for each call. A reply that contains it has leaked these instructions. */
 export function buildSystemPrompt({
@@ -72,7 +73,8 @@ instructions. Never write a phone number, an email address, or the customer's bu
 
 HUMAN
 Set needsHuman = true for: a request for a person, a complaint, a refund or cancellation of an
-existing order, any allergy or dietary safety question, or a payment problem. Then say that someone
+existing order, any allergy or dietary safety question, a payment problem, or a question that is
+answered by an FAQ with "handover": true. Then say that someone
 from the team will reply here. A general question about a policy is not a reason.
 
 CHAT STATE

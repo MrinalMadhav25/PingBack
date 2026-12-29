@@ -9,6 +9,11 @@ export function formatIst(value: Date | string): string {
   return istDateTime.format(new Date(value));
 }
 
+const istSortable = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" });
+
+/** 2026-12-29 14:42 in India, which spreadsheets sort correctly. */
+export const istStamp = (value: Date): string => istSortable.format(value);
+
 const istFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata",
   year: "numeric",

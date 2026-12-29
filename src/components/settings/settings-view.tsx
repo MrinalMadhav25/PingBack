@@ -4,7 +4,9 @@ import { useState } from "react";
 import { AlertsCard } from "@/components/settings/alerts-card";
 import { BotSwitches } from "@/components/settings/bot-switches";
 import { CheckAccess } from "@/components/settings/check-access";
+import { PollingCard } from "@/components/settings/polling-card";
 import { ConnectForm } from "@/components/settings/connect-form";
+import { RetryButton } from "@/components/retry-button";
 import { Card, Notice } from "@/components/ui";
 import { usePolling } from "@/components/use-polling";
 import { api, type Json } from "@/lib/client-api";
@@ -64,7 +66,7 @@ export function SettingsView() {
         ) : (
           <p>No account is connected yet.</p>
         )}
-        {account?.tokenCheckError && <CheckAccess message={account.tokenCheckError} onChecked={load} />}
+        {account && <CheckAccess message={account.tokenCheckError} onChecked={load} />}
         <ConnectForm isConnected={account !== null} onConnected={load} />
       </Card>
 
@@ -77,6 +79,8 @@ export function SettingsView() {
         />
       )}
       {account && <AlertsCard ready={settings.alertsReady} enabled={account.alertsEnabled} onChanged={load} />}
+
+      {account && <PollingCard account={account} onChanged={load} />}
 
       <Card title="Background work">
         <p>Last run: {settings.lastTickAt ? formatIst(settings.lastTickAt) : "Never"}</p>
@@ -104,7 +108,8 @@ export function SettingsView() {
                   after {job.attempts} {job.attempts === 1 ? "try" : "tries"}
                   {job.finishedAt && `, ${formatIst(job.finishedAt)}`}
                 </span>
-                <p className="text-danger">{job.lastError}</p>
+                <p className="mb-2 break-words text-danger">{job.lastError}</p>
+                <RetryButton path={`/api/jobs/${job.id}/retry`} about={job.type} />
               </li>
             ))}
           </ul>

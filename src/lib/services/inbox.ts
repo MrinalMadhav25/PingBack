@@ -100,6 +100,7 @@ export async function getChat(account: Account, id: string) {
   return {
     conversation: toChat({ ...rest, contact: person }, account.aiRepliesSince),
     lead: lead && {
+      id: lead.id,
       status: lead.status,
       details: leadFields.flatMap(({ key, label }) => (values[key] ? [{ label, value: values[key] }] : [])),
     },

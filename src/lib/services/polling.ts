@@ -167,10 +167,11 @@ export async function pollChats(accountId: string): Promise<void> {
     // A little overlap, because a chat can change while it is being read.
     const changedAfter = (account.dmPollCursorAt?.getTime() ?? 0) - 2 * MINUTE_MS;
     const changed = chats.filter((chat) => chat.updatedAt.getTime() > changedAfter);
-    const connectedAt = account.connectedAt.getTime();
+    // Events are kept for 14 days. Older messages could come back after a cleanup or a deletion.
+    const oldest = Math.max(account.connectedAt.getTime(), Date.now() - 7 * 24 * 60 * MINUTE_MS);
     const events = changed
       .flatMap((chat) => normalizePolledChat(chat, account.igUserId))
-      .filter((event) => Date.parse(event.at) >= connectedAt);
+      .filter((event) => Date.parse(event.at) >= oldest);
     await ingestEvents(events, "POLLING");
     await fillChatNumbers(accountId, chats);
     if (changed.length > 0) {

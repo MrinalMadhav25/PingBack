@@ -6,6 +6,7 @@ export type LeadValues = Partial<Record<LeadKey, string | null>>;
 
 const fields: readonly LeadField[] = leadFields;
 const MAX_VALUE_CHARS = 200;
+const MAX_OWNER_CHARS = 500;
 const PLACEHOLDER = /^(?:unknown|n\/?a|none|null|undefined|nil|not (?:given|provided|specified|stated|mentioned|sure)|-+|\?+)$/i;
 
 const onlyDigits = (text: string) => toLatinDigits(text).replace(/\D/g, "");
@@ -31,6 +32,30 @@ export function findPhone(text: string): string | null {
 /** True when the customer tried to give a phone number that cannot be right. */
 export const hasBadPhone = (text: string) => numberGroups(text).length > 0 && !findPhone(text);
 
+const isEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(text);
+const isRealDate = (text: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(text) && Boolean(new Date(`${text}T00:00:00Z`).toJSON()?.startsWith(text));
+
+/** Checks a value that the owner typed. Empty text clears the field. */
+export function parseLeadValue(field: LeadField, raw: string): { value: string | null } | { error: string } {
+  const value = raw.trim();
+  if (!value) return { value: null };
+  switch (field.type) {
+    case "phone": {
+      const phone = normalizePhone(value);
+      return phone ? { value: phone } : { error: "Enter an Indian mobile number with 10 digits." };
+    }
+    case "email":
+      return isEmail(value.toLowerCase()) ? { value: value.toLowerCase() } : { error: "Enter a full email address." };
+    case "date":
+      return isRealDate(value) ? { value } : { error: "Enter a real date." };
+    case "enum":
+      return field.options?.includes(value) ? { value } : { error: "Choose one of the options." };
+    case "text":
+      return value.length <= MAX_OWNER_CHARS ? { value } : { error: `Use at most ${MAX_OWNER_CHARS} characters.` };
+  }
+}
+
 function cleanValue(field: LeadField, raw: string, customerText: string, today: string): string | null {
   const value = raw.trim().replace(/\s+/g, " ").slice(0, MAX_VALUE_CHARS);
   if (!value || PLACEHOLDER.test(value)) return null;
@@ -42,12 +67,10 @@ function cleanValue(field: LeadField, raw: string, customerText: string, today: 
     }
     case "email": {
       const email = value.toLowerCase();
-      return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email) && customerText.toLowerCase().includes(email) ? email : null;
+      return isEmail(email) && customerText.toLowerCase().includes(email) ? email : null;
     }
-    case "date": {
-      const isReal = /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toJSON()?.startsWith(value);
-      return isReal && value >= today ? value : null;
-    }
+    case "date":
+      return isRealDate(value) && value >= today ? value : null;
     case "enum":
       return field.options?.includes(value.toLowerCase()) ? value.toLowerCase() : null;
     case "text":

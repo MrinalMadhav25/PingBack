@@ -19,6 +19,20 @@ export function leadValues(lead: Lead): LeadValues {
   return values;
 }
 
+/** The opposite of leadValues, for the values that change. */
+export function leadColumns(lead: Pick<Lead, "customFields">, changes: LeadValues): Prisma.LeadUpdateInput {
+  const data: Prisma.LeadUpdateInput = {};
+  const custom: Record<string, string | null> = {};
+  for (const { key, column, type } of fields) {
+    const value = changes[key as LeadKey];
+    if (value === undefined) continue;
+    if (column) Object.assign(data, { [key]: value && type === "date" ? new Date(value) : value });
+    else custom[key] = value;
+  }
+  if (Object.keys(custom).length > 0) data.customFields = { ...(lead.customFields as Prisma.JsonObject), ...custom };
+  return data;
+}
+
 /** Saves what the customer just told us, and qualifies the lead when it is complete. */
 export async function saveLeadDetails(contactId: string, extracted: LeadValues, customerText: string): Promise<LeadValues> {
   return db().$transaction(async (tx) => {
@@ -35,19 +49,12 @@ export async function saveLeadDetails(contactId: string, extracted: LeadValues, 
       today: istParts(now).date,
     });
     const values = { ...current, ...changes };
-    const data: Prisma.LeadUpdateInput = qualify(lead.status, lead.qualifiedAt, isComplete(values), now);
-    const custom: Record<string, string> = {};
-    for (const field of fields) {
-      const value = changes[field.key as LeadKey];
-      if (!value) continue;
-      if (field.column) Object.assign(data, { [field.key]: field.type === "date" ? new Date(value) : value });
-      else custom[field.key] = value;
-    }
-    if (Object.keys(custom).length > 0) {
-      data.customFields = { ...(lead.customFields as Prisma.JsonObject), ...custom };
-    }
+    const data = {
+      ...leadColumns(lead, changes),
+      ...qualify(lead.status, lead.qualifiedAt, isComplete(values), now),
+    };
     if (Object.keys(data).length > 0) await tx.lead.update({ where: { id: lead.id }, data });
-    if (data.qualifiedAt) await queueAlert(tx, { event: "qualified", contactId }, contactId);
+    if ("qualifiedAt" in data) await queueAlert(tx, { event: "qualified", contactId }, contactId);
     return values;
   });
 }

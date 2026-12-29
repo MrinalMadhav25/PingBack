@@ -10,6 +10,8 @@ import {
   REQUIRED_WEBHOOK_FIELDS,
   type InstagramClient,
 } from "@/lib/instagram/types";
+import { queueAlert } from "@/lib/services/alerts";
+import { istParts } from "@/lib/time";
 
 /** PingBack supports one account, so every page works with this one. */
 export async function requireAccount(): Promise<InstagramAccount> {
@@ -24,21 +26,36 @@ export function clientFor(account: Pick<InstagramAccount, "tokenEncrypted">): In
 
 const BLOCKED_MESSAGE =
   "Meta has blocked this app from using Instagram, so PingBack cannot read or send anything. A new token does not " +
-  "fix this. Look for an alert or required action at developers.facebook.com/apps, then press Check again.";
+  "fix this. Look for an alert or required action at developers.facebook.com/apps, then press Check now.";
 
 /** Stops all sending and polling when Instagram refuses the token or the whole app. */
 export async function stopIfRefused(accountId: string, error: InstagramError): Promise<void> {
   if (error.kind !== "invalid_token" && error.kind !== "blocked") return;
   const isBlocked = error.kind === "blocked";
-  await db().instagramAccount.update({
-    where: { id: accountId },
-    data: {
-      status: isBlocked ? "DISCONNECTED" : "TOKEN_INVALID",
-      tokenCheckedAt: new Date(),
-      tokenCheckError: isBlocked
-        ? BLOCKED_MESSAGE
-        : "Instagram no longer accepts the access token. Generate a new one and paste it below.",
-    },
+  const now = new Date();
+  await db().$transaction(async (tx) => {
+    // Only the change itself sends an email, not every check after it.
+    const { count: justStopped } = await tx.instagramAccount.updateMany({
+      where: { id: accountId, status: "CONNECTED" },
+      data: { status: isBlocked ? "DISCONNECTED" : "TOKEN_INVALID" },
+    });
+    await tx.instagramAccount.update({
+      where: { id: accountId },
+      data: {
+        status: isBlocked ? "DISCONNECTED" : "TOKEN_INVALID",
+        tokenCheckedAt: now,
+        tokenCheckError: isBlocked
+          ? BLOCKED_MESSAGE
+          : "Instagram no longer accepts the access token. Generate a new one and paste it below.",
+      },
+    });
+    if (justStopped) {
+      await queueAlert(
+        tx,
+        { event: "token", accountId, problem: isBlocked ? "blocked" : "invalid" },
+        `${accountId}:${istParts(now).date}`,
+      );
+    }
   });
 }
 
