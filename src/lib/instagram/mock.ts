@@ -1,11 +1,13 @@
 import { InstagramError } from "@/lib/instagram/errors";
 import {
   REQUIRED_PERMISSIONS,
+  type ContainerStatus,
   type InstagramChat,
   type InstagramClient,
   type InstagramComment,
   type InstagramMediaItem,
   type InstagramMessage,
+  type NewContainer,
 } from "@/lib/instagram/types";
 
 /** `to` is a comment ID, or the customer's ID for a chat message. */
@@ -22,7 +24,13 @@ type MockState = {
   sent: SentReply[];
   /** Called before each reply. Throw an InstagramError here to test a failure. */
   beforeReply: ((reply: SentReply) => void) | null;
+  containers: Map<string, MockContainer>;
+  published: { accountId: string; containerId: string; container: NewContainer }[];
+  quota: { used: number; total: number };
+  /** Called around each publish call. Throw in `after` to lose the answer of a call that worked. */
+  onPublish: ((step: "before" | "after", container: NewContainer) => void) | null;
 };
+type MockContainer = { container: NewContainer; status: ContainerStatus; detail: string };
 
 const DAY_MS = 86_400_000;
 const sampleMedia = (id: string, mediaType: string, caption: string, daysAgo: number): InstagramMediaItem => ({
@@ -50,6 +58,10 @@ export const mockInstagram: MockState = (globalForMock.mockInstagram ??= {
   chats: [],
   sent: [],
   beforeReply: null,
+  containers: new Map(),
+  published: [],
+  quota: { used: 0, total: 50 },
+  onPublish: null,
 });
 
 let counter = 0;
@@ -131,6 +143,45 @@ export class MockInstagramClient implements InstagramClient {
   async getProfile() {
     this.checkToken();
     return { username: "mock.customer", name: "Mock Customer" };
+  }
+
+  async createContainer(_accountId: string, container: NewContainer) {
+    this.checkToken();
+    const id = nextId();
+    mockInstagram.containers.set(id, { container, status: "FINISHED", detail: "" });
+    return id;
+  }
+
+  async getContainer(containerId: string) {
+    this.checkToken();
+    const { status, detail } = mockInstagram.containers.get(containerId) ?? { status: "EXPIRED" as const, detail: "" };
+    return { status, detail };
+  }
+
+  async publishContainer(accountId: string, containerId: string) {
+    this.checkToken();
+    const entry = mockInstagram.containers.get(containerId);
+    if (!entry) throw new InstagramError("rejected", "Unknown container.", 100);
+    const { container } = entry;
+    mockInstagram.onPublish?.("before", container);
+    entry.status = "PUBLISHED";
+    mockInstagram.published.push({ accountId, containerId, container });
+    const id = nextId();
+    const caption = "caption" in container ? container.caption : "";
+    const permalink = `https://www.instagram.com/p/mock${id}/`;
+    mockInstagram.media.unshift({ ...sampleMedia(id, container.type, caption, 0), permalink });
+    mockInstagram.onPublish?.("after", container);
+    return id;
+  }
+
+  async getPublishingQuota() {
+    this.checkToken();
+    return mockInstagram.quota;
+  }
+
+  async commentOnMedia(mediaId: string, text: string) {
+    this.send({ target: "public", to: mediaId, text });
+    return nextId();
   }
 
   private send(reply: SentReply) {

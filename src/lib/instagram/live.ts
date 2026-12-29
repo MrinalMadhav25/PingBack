@@ -1,6 +1,7 @@
 import "server-only";
 import { InstagramError, toInstagramError } from "@/lib/instagram/errors";
 import type {
+  ContainerStatus,
   InstagramAccountRef,
   InstagramChat,
   InstagramClient,
@@ -8,6 +9,7 @@ import type {
   InstagramMediaItem,
   InstagramMessage,
   InstagramUsage,
+  NewContainer,
 } from "@/lib/instagram/types";
 
 const TIMEOUT_MS = 10_000;
@@ -110,6 +112,21 @@ export function parseUsage(header: string | null): { percent: number; waitSecond
   } catch {
     return { percent: 0, waitSeconds: 0 };
   }
+}
+
+export function containerParams(container: NewContainer): Params {
+  if (container.type === "CAROUSEL") {
+    return { media_type: "CAROUSEL", children: container.children.join(","), caption: container.caption };
+  }
+  const { url } = container;
+  if ("caption" in container) {
+    const { type, caption } = container;
+    return type === "IMAGE" ? { image_url: url, caption } : { media_type: "REELS", video_url: url, caption };
+  }
+  const isVideo = container.kind === "VIDEO";
+  const file = isVideo ? { video_url: url } : { image_url: url };
+  if (container.type === "STORY") return { media_type: "STORIES", ...file };
+  return { ...file, is_carousel_item: true, ...(isVideo && { media_type: "VIDEO" }) };
 }
 
 export class LiveInstagramClient implements InstagramClient {
@@ -219,6 +236,34 @@ export class LiveInstagramClient implements InstagramClient {
   async getProfile(userId: string) {
     const body = await this.call<{ username?: string; name?: string }>("GET", userId, { fields: "username,name" });
     return { username: body.username ?? null, name: body.name ?? null };
+  }
+
+  async createContainer(accountId: string, container: NewContainer): Promise<string> {
+    return (await this.call<{ id: string }>("POST", `${accountId}/media`, containerParams(container))).id;
+  }
+
+  async getContainer(containerId: string) {
+    const body = await this.call<{ status_code?: ContainerStatus; status?: string }>("GET", containerId, {
+      fields: "status_code,status",
+    });
+    return { status: body.status_code ?? "IN_PROGRESS", detail: body.status ?? "" };
+  }
+
+  async publishContainer(accountId: string, containerId: string): Promise<string> {
+    return (await this.call<{ id: string }>("POST", `${accountId}/media_publish`, { creation_id: containerId })).id;
+  }
+
+  async getPublishingQuota(accountId: string) {
+    const body = await this.call<{ data?: { quota_usage?: number; config?: { quota_total?: number } }[] }>(
+      "GET",
+      `${accountId}/content_publishing_limit`,
+      { fields: "config,quota_usage" },
+    );
+    return { used: body.data?.[0]?.quota_usage ?? 0, total: body.data?.[0]?.config?.quota_total ?? 0 };
+  }
+
+  async commentOnMedia(mediaId: string, text: string): Promise<string> {
+    return (await this.call<{ id: string }>("POST", `${mediaId}/comments`, { message: text })).id;
   }
 
   private async call<T>(method: "GET" | "POST", path: string, params: Params = {}): Promise<T> {

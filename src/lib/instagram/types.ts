@@ -37,7 +37,13 @@ export type InstagramChat = { updatedAt: Date; participantIds: string[]; message
 /** Share of the hourly allowance used, as last reported by Instagram. */
 export type InstagramUsage = { percent: number };
 
-/** Comments and chats. Phase 7 adds publishing. */
+/** What to prepare for publishing. Instagram downloads `url` itself. */
+export type NewContainer =
+  | { type: "IMAGE" | "REEL"; url: string; caption: string }
+  | { type: "STORY" | "CAROUSEL_ITEM"; url: string; kind: "IMAGE" | "VIDEO" }
+  | { type: "CAROUSEL"; children: string[]; caption: string };
+export type ContainerStatus = "IN_PROGRESS" | "FINISHED" | "PUBLISHED" | "ERROR" | "EXPIRED";
+
 export interface InstagramClient {
   /** Accounts this token may use. */
   listAccounts(): Promise<InstagramAccountRef[]>;
@@ -67,6 +73,17 @@ export interface InstagramClient {
   /** Sends a DM and returns its ID. Works only within 24 hours of the customer's last message. */
   sendMessage(accountId: string, userId: string, text: string): Promise<string | null>;
   getProfile(userId: string): Promise<{ username: string | null; name: string | null }>;
+
+  /** Prepares a post and returns the container ID. Nothing is visible yet. */
+  createContainer(accountId: string, container: NewContainer): Promise<string>;
+  /** `detail` explains an error. */
+  getContainer(containerId: string): Promise<{ status: ContainerStatus; detail: string }>;
+  /** Makes the post visible and returns its media ID. */
+  publishContainer(accountId: string, containerId: string): Promise<string>;
+  /** Posts published by apps in the last 24 hours. A total of 0 means unknown. */
+  getPublishingQuota(accountId: string): Promise<{ used: number; total: number }>;
+  /** Adds a top-level comment to one of our own posts and returns its ID. */
+  commentOnMedia(mediaId: string, text: string): Promise<string>;
 
   readonly usage: InstagramUsage;
 }

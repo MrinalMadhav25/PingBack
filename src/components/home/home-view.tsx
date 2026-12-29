@@ -29,6 +29,7 @@ export function HomeView() {
     { label: "Leads", value: overview.leads, href: "/dashboard/leads" },
     { label: "Qualified leads", value: overview.qualifiedLeads, href: "/dashboard/leads" },
     { label: "Comments handled", value: overview.commentsHandled, href: "/dashboard/activity" },
+    { label: "Upcoming posts", value: overview.upcomingPosts, href: "/dashboard/posts" },
   ];
   return (
     <div className="mt-6 space-y-6 text-sm">
@@ -47,7 +48,7 @@ export function HomeView() {
           </ul>
         </section>
       )}
-      <ul className="grid grid-cols-2 gap-4 md:grid-cols-5">
+      <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
         {counts.map(({ label, value, href }) => (
           <li key={label}>
             <Link href={href} className="block h-full rounded-lg border border-line bg-surface p-4 hover:bg-background">

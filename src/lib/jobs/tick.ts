@@ -4,6 +4,7 @@ import { recoverStaleJobs } from "@/lib/jobs/claim";
 import { REPLY_LOOK_AHEAD_MS, runJobs } from "@/lib/jobs/runner";
 import { queueDailyJobs } from "@/lib/services/daily";
 import { queueDuePolls } from "@/lib/services/polling";
+import { queueDuePosts } from "@/lib/services/publishing";
 
 const KICK_GAP_MS = 15_000;
 
@@ -27,12 +28,13 @@ export async function tryStartKick(): Promise<boolean> {
   return count === 1;
 }
 
-/** The work of a tick. Phase 7 also queues due posts here. */
+/** The work of a tick. */
 export async function runTick(): Promise<void> {
   const startedAt = Date.now();
   let lastError: string | null = null;
   try {
     await recoverStaleJobs();
+    await queueDuePosts();
     await queueDuePolls();
     await queueDailyJobs();
     await runJobs({ lookAheadMs: REPLY_LOOK_AHEAD_MS });

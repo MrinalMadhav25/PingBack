@@ -24,7 +24,7 @@ export async function getOverview() {
   ]);
   const accountId = account?.id ?? "";
   const lead = { contact: { accountId } };
-  const [chats, waitingChats, leads, qualifiedLeads, commentsHandled, failedReplies, failedJobs] = await Promise.all([
+  const [chats, waitingChats, leads, qualifiedLeads, commentsHandled, failedReplies, failedJobs, upcomingPosts, failedPosts] = await Promise.all([
     db().conversation.count({ where: lead }),
     db().conversation.count({ where: { ...lead, needsAttention: true } }),
     db().lead.count({ where: { ...lead, ...showsInterest } }),
@@ -38,6 +38,8 @@ export async function getOverview() {
       },
     }),
     db().job.count({ where: visibleFailedJobs }),
+    db().scheduledPost.count({ where: { accountId, status: "SCHEDULED" } }),
+    db().scheduledPost.count({ where: { accountId, status: "FAILED" } }),
   ]);
 
   const warnings: Warning[] = [];
@@ -60,9 +62,10 @@ export async function getOverview() {
   if (!state?.lastTickAt || Date.now() - state.lastTickAt.getTime() > TICK_LATE_MS) {
     warn("TICK_LATE", "Background work has not run in the last 7 minutes.", "settings");
   }
+  if (failedPosts > 0) warn("FAILED_POSTS", `Posts that were not published: ${failedPosts}.`, "posts");
   if (failedReplies > 0) warn("FAILED_REPLIES", `Comment replies failed this week: ${failedReplies}.`, "activity");
   if (failedJobs > 0) warn("FAILED_JOBS", `Failed background jobs: ${failedJobs}.`, "settings");
 
-  return { chats, waitingChats, leads, qualifiedLeads, commentsHandled, warnings };
+  return { chats, waitingChats, leads, qualifiedLeads, commentsHandled, upcomingPosts, warnings };
 }
 export type Overview = Awaited<ReturnType<typeof getOverview>>;

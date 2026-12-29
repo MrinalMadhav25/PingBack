@@ -10,6 +10,7 @@ import { checkTokenDaily, cleanUp } from "@/lib/services/daily";
 import { handleEcho } from "@/lib/services/echoes";
 import { replyToConversation } from "@/lib/services/reply";
 import { pollChats, pollComments } from "@/lib/services/polling";
+import { advancePost, sendFirstComment } from "@/lib/services/publishing";
 import { reconcileMessage, reconcileReply, sendCommentReply, sendMessage } from "@/lib/services/send";
 
 const replyJob = z.object({ commentEventId: z.string(), text: z.string(), isRetry: z.boolean().optional() });
@@ -17,6 +18,7 @@ const reconcileJob = replyJob.extend({ target: z.enum(["public", "dm"]), attempt
 const chatReconcileJob = z.object({ messageId: z.string(), attemptAt: z.string(), isRetry: z.boolean().optional() });
 const sendJob = z.object({ messageId: z.string(), isRetry: z.boolean().optional() });
 const accountJob = z.object({ accountId: z.string() });
+const postJob = z.object({ postId: z.string() });
 const replyToChatJob = z.object({ conversationId: z.string(), messageId: z.string() });
 
 /** Job type to handler. Later phases add theirs here. Types without a handler stay queued. */
@@ -52,6 +54,8 @@ export const handlers: JobHandlers = {
     return chat.success ? reconcileMessage(chat.data) : reconcileReply(reconcileJob.parse(job.payload));
   },
   "contact.profile": (job) => loadProfile(z.object({ contactId: z.string() }).parse(job.payload).contactId),
+  "post.advance": (job) => advancePost(postJob.parse(job.payload).postId),
+  "post.first_comment": (job) => sendFirstComment(postJob.parse(job.payload).postId),
   "alert.send": sendAlert,
   "token.check": (job) => checkTokenDaily(accountJob.parse(job.payload).accountId),
   "cleanup.daily": cleanUp,

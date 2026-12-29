@@ -1,4 +1,4 @@
-import type { ChatEndReason, LeadStatus, PauseReason } from "@/generated/prisma/enums";
+import type { ChatEndReason, LeadStatus, PauseReason, PostStatus, PostType } from "@/generated/prisma/enums";
 
 /** Plain words for the dashboard and the alert emails. */
 export const pauseLabels: Record<PauseReason, string> = {
@@ -27,4 +27,20 @@ export const leadStatusLabels: Record<LeadStatus, string> = {
   HANDED_OVER: "Handed over",
   WON: "Won",
   LOST: "Lost",
+};
+
+export const postTypeLabels: Record<PostType, string> = {
+  IMAGE: "Photo",
+  REEL: "Reel",
+  STORY: "Story",
+  CAROUSEL: "Carousel",
+};
+
+export const postStatusLabels: Record<PostStatus, string> = {
+  DRAFT: "Draft",
+  SCHEDULED: "Scheduled",
+  PROCESSING: "Publishing",
+  PUBLISHED: "Published",
+  FAILED: "Failed",
+  CANCELLED: "Cancelled",
 };

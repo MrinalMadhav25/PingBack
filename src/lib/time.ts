@@ -14,6 +14,13 @@ const istSortable = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata",
 /** 2026-12-29 14:42 in India, which spreadsheets sort correctly. */
 export const istStamp = (value: Date): string => istSortable.format(value);
 
+/** The value of a date and time field, read as time in India. */
+export const parseIst = (local: string): Date | null => {
+  const date = new Date(`${local}:00+05:30`);
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local) && !Number.isNaN(date.getTime()) ? date : null;
+};
+export const toIstField = (value: Date | string): string => istStamp(new Date(value)).replace(" ", "T");
+
 const istFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata",
   year: "numeric",

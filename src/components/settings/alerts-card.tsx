@@ -40,7 +40,7 @@ export function AlertsCard({ ready, enabled, onChanged }: Props) {
       </p>
       <p className="text-muted">
         {ready
-          ? "You get an email when the bot hands a chat to you, when a lead is qualified, and when Instagram stops accepting PingBack."
+          ? "You get an email when the bot hands a chat to you, when a lead is qualified, when a post is not published, and when Instagram stops accepting PingBack."
           : "Add RESEND_API_KEY and ALERT_EMAIL_TO, then deploy again."}
       </p>
       {ready && (

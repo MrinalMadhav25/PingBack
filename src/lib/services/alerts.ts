@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { pauseLabels } from "@/config/labels";
-import type { Job, Prisma } from "@/generated/prisma/client";
+import { pauseLabels, postTypeLabels } from "@/config/labels";
+import type { Job, Prisma, ScheduledPost } from "@/generated/prisma/client";
 import { PauseReason } from "@/generated/prisma/enums";
 import { ApiError } from "@/lib/api-error";
 import { db } from "@/lib/db";
@@ -17,6 +17,7 @@ const alertSchema = z.discriminatedUnion("event", [
   z.object({ event: z.literal("handover"), contactId: z.string(), reason: z.enum(PauseReason) }),
   z.object({ event: z.literal("qualified"), contactId: z.string() }),
   z.object({ event: z.literal("token"), accountId: z.string(), problem: z.enum(["invalid", "blocked"]) }),
+  z.object({ event: z.literal("post"), postId: z.string() }),
 ]);
 type Alert = z.infer<typeof alertSchema>;
 type Email = { subject: string; text: string };
@@ -41,6 +42,15 @@ export async function sendAlert(job: Pick<Job, "payload" | "dedupeKey" | "id">):
     if (account?.alertsEnabled && alertsReady()) await sendEmail(writeTokenEmail(alert.problem), key);
     return;
   }
+  if (alert.event === "post") {
+    const post = await db().scheduledPost.findUnique({
+      where: { id: alert.postId },
+      select: { type: true, status: true, error: true, account: { select: { alertsEnabled: true } } },
+    });
+    // A retry may have worked before this email was due.
+    if (post?.status === "FAILED" && post.account.alertsEnabled && alertsReady()) await sendEmail(writePostEmail(post), key);
+    return;
+  }
   const contact = await db().contact.findUnique({
     where: { id: alert.contactId },
     select: { username: true, account: { select: { alertsEnabled: true } }, conversation: { select: { id: true } } },
@@ -50,7 +60,14 @@ export async function sendAlert(job: Pick<Job, "payload" | "dedupeKey" | "id">):
 }
 
 /** Never contains message text or a phone number, because email is less private than the dashboard. */
-export function writeEmail(alert: Exclude<Alert, { event: "token" }>, username: string | null, conversationId?: string): Email {
+export function writePostEmail(post: Pick<ScheduledPost, "type" | "error">): Email {
+  return {
+    subject: `${postTypeLabels[post.type]} was not published`,
+    text: `PingBack could not publish it.\nReason: ${post.error ?? "Unknown"}\n\nFix it and press Retry:\n${env().APP_URL}/dashboard/posts`,
+  };
+}
+
+export function writeEmail(alert: Extract<Alert, { contactId: string }>, username: string | null, conversationId?: string): Email {
   const name = username ? `@${username}` : "A customer";
   const link = `${env().APP_URL}/dashboard/inbox${conversationId ? `?chat=${conversationId}` : ""}`;
   if (alert.event === "qualified") {

@@ -3,6 +3,7 @@ import { ApiError } from "@/lib/api-error";
 import { db } from "@/lib/db";
 import { enqueue } from "@/lib/jobs/enqueue";
 import { checkAccess } from "@/lib/services/accounts";
+import { cleanUpFiles } from "@/lib/services/uploads";
 import { istParts } from "@/lib/time";
 
 const DAY_MS = 86_400_000;
@@ -44,4 +45,5 @@ export async function cleanUp(): Promise<void> {
   await db().job.deleteMany({ where: { status: "DONE", finishedAt: { lt: daysAgo(3) } } });
   await db().job.deleteMany({ where: { status: "FAILED", finishedAt: { lt: daysAgo(30) } } });
   await db().inboundEvent.deleteMany({ where: { processedAt: { not: null }, receivedAt: { lt: daysAgo(14) } } });
+  await cleanUpFiles();
 }

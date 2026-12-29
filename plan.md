@@ -5,7 +5,7 @@ Last updated: 2026-12-27. Docs checked on the same date.
 
 **Standing rule: never run `git commit` or `git push`. The owner commits.** All session rules are in section 20.
 
-**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is live. A real chat on 2026-12-29 collected name and phone and handed over an allergy question, but skipped the date. The fix (D54) and the Inbox page (D53) are live, and the direct chat link was confirmed on 2026-12-29. Phase 5 (inbox, replies, takeover, alerts) is live. On 2026-12-29 a real chat confirmed a reply from PingBack, a reply from the Instagram app that paused the bot, an allergy handover, and its alert email. Phase 6 (leads, home, FAQs, retries, daily checks) is built and passes all local tests on 2026-12-29, but is not pushed or tested live yet. After that comes Phase 7.
+**Current status:** Phases 0, 1, and 2 are finished and live in production. On 2026-12-27 two real comments from the customer account each got a public reply and a DM. Phase 3, the DM pipeline with Gemini, is live. On 2026-12-27 a real chat in English, Hindi, and Hinglish was answered correctly. AI replies also reached another account on 2026-12-27. Chats by polling only are not tested yet. Chat endings (D47, D48) are pushed and the production migration is applied, but they are not tested with a real chat yet. On 2026-12-28 Meta blocked the app's API access for a while (R11). It ended the same morning, and the owner confirmed that comment replies and DMs work again. Phase 4 (leads, handover, bot tests) is live. A real chat on 2026-12-29 collected name and phone and handed over an allergy question, but skipped the date. The fix (D54) and the Inbox page (D53) are live, and the direct chat link was confirmed on 2026-12-29. Phase 5 (inbox, replies, takeover, alerts) is live. On 2026-12-29 a real chat confirmed a reply from PingBack, a reply from the Instagram app that paused the bot, an allergy handover, and its alert email. Phase 6 (leads, home, FAQs, retries, daily checks) is live, and the owner confirmed it on 2026-12-29. Phase 7 (publishing and scheduling) is built and passes all local tests on 2026-12-29, but nothing was published live from the app yet. After that comes Phase 8.
 
 Contents: 1 Overview, 2 Decisions, 3 Assumptions and UNVERIFIED items, 4 Setup checklist, 5 Architecture, 6 Folders, 7 Database, 8 API routes, 9 Features and flows, 10 LLM, 11 Dashboard, 12 Reliability, 13 Security, 14 Environment, 15 Testing, 16 Deployment, 17 Risks, 18 Phases, 19 Demo script, 20 Session rules, Appendix A Business data, Appendix B Sources.
 
@@ -124,6 +124,7 @@ Add a row for each change. Never delete rows; mark old ones "Superseded by D##".
 | D55 | Phase 5 choices. An echo from webhook or polling counts as the owner's reply only if its ID is not saved, no send of ours is still open (checked again every 20 seconds for up to 3 minutes), it is newer than `handledThroughAt`, and it is under 1 hour old. A pause while the AI writes drops the whole draft, also a handover. A manual reply also saves a `message.send` job for 60 seconds later, in case the request stops halfway. Ending the complete pause moves `aiRepliesSince`, which has the same effect as setting `handledThroughAt` for all chats. This ends D45 | On 2026-12-29, 31 of 32 messages from our account in production had a known ID. The other one was typed by the owner | Comparing text only |
 | D56 | Phase 6 choices. The token alert is sent when the account changes from connected to refused or blocked, at most once a day, not only by the daily check. An emptied lead field is unlocked, so the bot may fill it again. Deleting a customer blanks their comment rows instead of removing them, so polling cannot answer an old comment again. Polling ignores messages older than 7 days, because events are deleted after 14. Failed jobs are deleted after 30 days. FAQs with `alwaysHandover` tell the AI `handover: true`. The count of upcoming posts on Home comes with Phase 7. Database tests run 3 files at a time, because the free database closed connections with 6 | Safe repeats and safe deletion | Deleting comment rows; one alert for every failed check |
 | D57 | Every contact keeps a lead row, but Home, the Leads page, and the CSV count it as a lead only after it has a product, phone, or email, is qualified, or is marked won or lost (2026-12-29). Home counts every inbox chat | With one lead per chat, the two numbers said the same | Creating the row later, which could lose details |
+| D58 | Phase 7 choices. The editor opens at `/dashboard/posts?post=new` or `?post=<id>`, like leads and chats. The browser sends files with XMLHttpRequest to the signed link, because the Supabase client shows no upload progress, and `POST /api/uploads` returns `{ assetId, uploadUrl }`. The browser chooses the ID of a new post, so a repeated request creates one post. After an unclear publish call, PingBack waits 90 seconds before it may publish again. Containers are checked every 45 seconds, up to 15 times. Cancelled and failed posts can be deleted. The complete pause does not stop posts or first comments. A post without a job for 30 minutes is woken by the tick | No double posts, simple pages | Separate editor routes; the Supabase client in the browser |
 
 ---
 
@@ -1838,14 +1839,14 @@ The dev database is in Sydney (`ap-southeast-2`). That is only slower for develo
 **Goal:** all four media types publish now and by schedule.
 
 **Tasks**
-- [ ] PNG to JPEG conversion (Feature 7a), upload routes, browser checks, direct upload with progress.
-- [ ] Post routes and `post.advance` with every step.
-- [ ] First comment: field in the composer, `post.first_comment` job, status and Retry on the post.
-- [ ] Composer, IST picker, posts list, cancel, retry, and links.
-- [ ] Media cleanup, and the post failed alert.
-- [ ] Tests for state changes, two workers, timeout and CONFIRM, IST conversion.
+- [x] PNG to JPEG conversion (Feature 7a), upload routes, browser checks, direct upload with progress.
+- [x] Post routes and `post.advance` with every step.
+- [x] First comment: field in the composer, `post.first_comment` job, status and Retry on the post.
+- [x] Composer, IST picker, posts list, cancel, retry, and links.
+- [x] Media cleanup, and the post failed alert.
+- [x] Tests for state changes, two workers, timeout and CONFIRM, IST conversion.
 
-**Files:** `src/lib/services/{publishing,cleanup}.ts`, `src/app/api/{uploads,posts}/*`, `src/app/dashboard/posts/*`, `src/components/posts/*`, `src/lib/image-convert.ts`, `tests/*`.
+**Files:** `src/lib/services/{publishing,posts,uploads}.ts`, `src/lib/{post-rules,storage,media-file,image-convert}.ts`, `src/lib/instagram/publish-errors.ts`, `src/app/api/{uploads,posts}/*`, `src/app/dashboard/posts/*`, `src/components/posts/*`, `tests/*`.
 
 **Acceptance:** all Feature 5 and 7a criteria, and all four Feature 7e alerts work.
 
