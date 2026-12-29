@@ -18,7 +18,7 @@ export function PhonePreview({ type, items, caption, firstComment }: Props) {
   return (
     <aside aria-label="Preview" className="flex flex-col gap-3 xl:sticky xl:top-8">
       <h2 className="text-xl font-bold">Preview</h2>
-      <div className="mx-auto w-full max-w-80 overflow-hidden rounded-4xl border-8 border-ink bg-surface dark:border-line">
+      <div className="mx-auto w-full max-w-80 overflow-hidden rounded-4xl border-8 border-[light-dark(var(--ink),var(--line))] bg-surface">
         <p className="flex items-center gap-2 px-4 py-3 font-semibold">
           <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-sm text-accent-deep">
             {username.slice(0, 2).toUpperCase()}

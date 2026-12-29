@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Anek_Devanagari, Anek_Latin } from "next/font/google";
+import { ThemeScript } from "@/components/theme";
 import "./globals.css";
 
 const latin = Anek_Latin({ variable: "--font-latin", subsets: ["latin"] });
@@ -12,7 +13,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${latin.variable} ${devanagari.variable} h-full antialiased`}>
+    // The script adds the saved theme to this element before React starts.
+    <html lang="en" className={`${latin.variable} ${devanagari.variable} h-full antialiased`} suppressHydrationWarning>
+      <head>
+        <ThemeScript />
+      </head>
       <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );

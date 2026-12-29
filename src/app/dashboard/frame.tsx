@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { signOut } from "@/app/login/actions";
+import { ThemeToggle } from "@/components/theme";
 import { Button, Notice } from "@/components/ui";
 import { Icon, Logo, type IconName } from "@/components/ui/icon";
 import { useBot, UsernameContext } from "@/components/use-bot";
@@ -92,12 +93,15 @@ export function Frame({ children }: { children: ReactNode }) {
               <PauseQuestion bot={bot} className="text-sm" />
             </div>
           )}
-          <form action={signOut}>
-            <button type="submit" className="flex min-h-11 w-full items-center gap-3 rounded-full px-4 text-muted hover:bg-sunk">
-              <Icon name="signOut" />
-              Sign out
-            </button>
-          </form>
+          <div>
+            <ThemeToggle className="flex min-h-11 w-full items-center gap-3 rounded-full px-4 text-muted hover:bg-sunk" />
+            <form action={signOut}>
+              <button type="submit" className="flex min-h-11 w-full items-center gap-3 rounded-full px-4 text-muted hover:bg-sunk">
+                <Icon name="signOut" />
+                Sign out
+              </button>
+            </form>
+          </div>
         </div>
       </aside>
 
@@ -193,6 +197,7 @@ function PhoneTabs({ current, waitingChats }: TabsProps) {
               {label}
             </Link>
           ))}
+          <ThemeToggle className="flex min-h-12 w-full items-center gap-3 rounded-full px-4 text-muted" />
           <form action={signOut}>
             <button type="submit" className="flex min-h-12 w-full items-center gap-3 rounded-full px-4 text-muted">
               <Icon name="signOut" />

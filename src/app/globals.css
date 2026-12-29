@@ -1,48 +1,34 @@
 @import "tailwindcss";
 
+/* Each colour has its light and its dark value. The device decides, unless the owner chose one in the menu. */
 :root {
   color-scheme: light dark;
-  --page: #f8f5f7;
-  --surface: #ffffff;
-  --sunk: #f0eaee;
-  --ink: #2a1520;
-  --muted: #6b5560;
-  --line: #e4dae0;
-  --field: #8d7884;
-  --accent: #9c1c50;
-  --accent-ink: #ffffff;
-  --accent-soft: #f8dfe9;
-  --accent-deep: #7a1540;
-  --ok: #2c4a14;
-  --ok-soft: #dcebc6;
-  --warn: #5a3900;
-  --warn-soft: #ffe0a3;
-  --danger: #b3261e;
-  --danger-soft: #fce1dc;
-  --danger-deep: #8c1d14;
+  --page: light-dark(#f8f5f7, #1a1116);
+  --surface: light-dark(#ffffff, #261a21);
+  --sunk: light-dark(#f0eaee, #35262e);
+  --ink: light-dark(#2a1520, #f6ecf1);
+  --muted: light-dark(#6b5560, #c2adb7);
+  --line: light-dark(#e4dae0, #46343e);
+  --field: light-dark(#8d7884, #937b88);
+  --accent: light-dark(#9c1c50, #f08db4);
+  --accent-ink: light-dark(#ffffff, #3a0a20);
+  --accent-soft: light-dark(#f8dfe9, #57203a);
+  --accent-deep: light-dark(#7a1540, #ffd3e3);
+  --ok: light-dark(#2c4a14, #cfe8ae);
+  --ok-soft: light-dark(#dcebc6, #2e4219);
+  --warn: light-dark(#5a3900, #ffdc94);
+  --warn-soft: light-dark(#ffe0a3, #4d3507);
+  --danger: light-dark(#b3261e, #ff9a90);
+  --danger-soft: light-dark(#fce1dc, #5a1f1a);
+  --danger-deep: light-dark(#8c1d14, #ffc9c2);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #1a1116;
-    --surface: #261a21;
-    --sunk: #35262e;
-    --ink: #f6ecf1;
-    --muted: #c2adb7;
-    --line: #46343e;
-    --field: #937b88;
-    --accent: #f08db4;
-    --accent-ink: #3a0a20;
-    --accent-soft: #57203a;
-    --accent-deep: #ffd3e3;
-    --ok: #cfe8ae;
-    --ok-soft: #2e4219;
-    --warn: #ffdc94;
-    --warn-soft: #4d3507;
-    --danger: #ff9a90;
-    --danger-soft: #5a1f1a;
-    --danger-deep: #ffc9c2;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 @theme inline {
