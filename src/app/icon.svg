@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .bubble { fill: #9c1c50 }
+    .arrow { stroke: #ffffff }
+    @media (prefers-color-scheme: dark) {
+      .bubble { fill: #f08db4 }
+      .arrow { stroke: #3a0a20 }
+    }
+  </style>
+  <path class="bubble" d="M16 2a14 14 0 1 1-7.2 26L2.6 29.6 4.2 23.4A14 14 0 0 1 16 2Z"/>
+  <path class="arrow" d="M20.5 21v-2.5a4 4 0 0 0-4-4H10M13.8 10.5l-4 4 4 4" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
